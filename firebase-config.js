@@ -1,5 +1,5 @@
-// CYBER DECK 2.0 — Firebase & External Configuration
-// Client-side Firebase Web App config (protected on the backend via firestore.rules & storage.rules)
+// CYBER DECK 2.0 PRO — Firebase & External Configuration
+// Pre-configured with your Firebase project: cyber-shield-11c28
 window.FIREBASE_CONFIG = {
   apiKey: "AIzaSyCQilWZIBkHNXPgb2SyEkEItjL6Syhug_c",
   authDomain: "cyber-shield-11c28.firebaseapp.com",
@@ -9,12 +9,12 @@ window.FIREBASE_CONFIG = {
   appId: "1:1078658729202:web:2a9028ca291d600dbbbc6b"
 };
 
-// Optional: Replace with your Google Maps JavaScript API Key (restricted by HTTP referrer in Google Cloud Console)
-// Leave empty to use the built-in interactive SVG/Canvas tactical coordinate fallback grid in Demo/Offline mode.
+// Optional Google Maps JavaScript API Key (HTTP-referrer restricted).
+// If left empty, CYBER DECK 2.0 automatically renders an interactive real street-level map
+// (Leaflet + OpenStreetMap / Carto Dark Matter tiles) with zero API key required, plus direct Google Maps links.
 window.GOOGLE_MAPS_API_KEY = "";
 
-// Optional: WebRTC STUN/TURN configuration. Public STUN works on many LAN/home NATs;
-// production cross-network calls behind symmetric NATs require a TURN server.
+// WebRTC ICE Servers (Public Google STUN for NAT traversal; add TURN relay for strict symmetric enterprise NATs)
 window.WEBRTC_ICE_SERVERS = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" }
