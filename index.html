@@ -46,14 +46,14 @@
         <div class="hero-copy">
           <div class="eyebrow">ENTERPRISE WORKFORCE SECURITY &amp; ACCESS GOVERNANCE</div>
           <h1>One deck.<br><span class="gradient-text">Zero blind spots.</span></h1>
-          <p>Production-grade 3-tier role isolation (Employee, Single-Team Admin, Organisation Super Admin), live Gmail verification via Firebase Auth, interactive street-level GPS mapping, photo/video evidence auditing, and WebRTC comms.</p>
+          <p>Production-grade 3-tier role isolation (Employee, Single-Team Admin, Organisation Super Admin), live Gmail verification &amp; password recovery via Firebase Auth, interactive street-level GPS mapping, photo/video evidence auditing, and WebRTC comms.</p>
           <div class="hero-tags">
             <span>LIVE GMAIL VERIFICATION</span>
+            <span>GMAIL PASSWORD RECOVERY</span>
             <span>3-TIER RBAC PANELS</span>
             <span>SINGLE-TEAM ISOLATION</span>
             <span>REAL STREET &amp; GOOGLE MAPS</span>
             <span>WEBRTC VIDEO COMMS</span>
-            <span>SIEM CSV REPORTS</span>
           </div>
         </div>
         <div class="hero-emblem">
@@ -76,14 +76,14 @@
             <span class="eyebrow">LIVE CLOUD PRODUCTION</span>
           </div>
           <h2>Live Firebase &amp; Gmail Mode</h2>
-          <p>Authenticate with real Gmail/Email accounts, receive live Firebase verification emails, store GPS coordinates &amp; evidence in Cloud Firestore/Storage, and enforce backend Security Rules.</p>
+          <p>Authenticate with real Gmail/Email accounts, receive live Firebase verification &amp; password-reset emails, store GPS coordinates &amp; evidence in Cloud Firestore/Storage, and enforce backend Security Rules.</p>
           <div class="button-row">
             <button class="btn btn-primary" id="liveSignInBtn">SIGN IN (LIVE) <span>→</span></button>
             <button class="btn btn-outline" id="liveSignUpBtn">CREATE ACCOUNT <span>+</span></button>
           </div>
           <div class="cred-box">
             <div><b>Firebase Project:</b> <code>cyber-shield-11c28</code> (Pre-configured)</div>
-            <div><b>Role Slider Access:</b> Choose <code>Employee</code>, <code>Admin</code>, or <code>Super Admin</code> (requires Admin Code) with live Gmail verification.</div>
+            <div><b>Role Slider Access:</b> Choose <code>Employee</code>, <code>Admin</code>, or <code>Super Admin</code> (requires Admin Code) with live Gmail verification &amp; password reset.</div>
           </div>
         </article>
 
@@ -112,28 +112,29 @@
       </div>
     </section>
 
-    <!-- ==================== 2. AUTHENTICATION VIEW (SIGN IN / CREATE ACCOUNT) ==================== -->
+    <!-- ==================== 2. AUTHENTICATION VIEW (SIGN IN / CREATE ACCOUNT / FORGOT PASSWORD) ==================== -->
     <section id="authView" class="view">
       <button class="back-link" data-back>← Return to Portal Home</button>
       <div class="auth-layout">
         <div class="auth-info">
           <div class="eyebrow" id="authModeLabel">LIVE FIREBASE &amp; GMAIL AUTHENTICATION</div>
           <h1 id="authHeading">Identity<br><span class="gradient-text">Verification.</span></h1>
-          <p class="muted" id="authDesc">Sign in with your verified Gmail/work account or create a new Employee account. Firebase sends a real verification link to your Gmail inbox before access is activated.</p>
+          <p class="muted" id="authDesc">Sign in with your verified Gmail/work account, create a new account, or recover a forgotten password via live Gmail verification.</p>
           <div class="security-badges">
             <div class="sec-badge"><b>Live Gmail Verification</b><span>Real verification link sent via Firebase Auth</span></div>
+            <div class="sec-badge"><b>Gmail Password Recovery</b><span>Forgot password sends a reset link to your Gmail</span></div>
             <div class="sec-badge"><b>3-Tier Role Slider</b><span>Choose Employee, Admin, or Super Admin</span></div>
-            <div class="sec-badge"><b>Backend Rule Enforcement</b><span>Protected by firestore.rules &amp; storage.rules</span></div>
           </div>
         </div>
 
         <div class="panel auth-panel">
           <div class="auth-tabs">
-            <button class="tab active" id="signInTab" type="button">Sign In / Log In</button>
+            <button class="tab active" id="signInTab" type="button">Sign In</button>
             <button class="tab" id="signUpTab" type="button">Create Account</button>
+            <button class="tab" id="resetTab" type="button">Forgot Password</button>
           </div>
 
-          <!-- ROLE SLIDER SELECTOR (LIVE & DEMO) -->
+          <!-- ROLE SLIDER SELECTOR (SHOWN ON SIGN IN & CREATE ACCOUNT) -->
           <div class="role-slider-wrap" id="authRoleSliderWrap">
             <span class="slider-caption">SELECT ACCESS ROLE</span>
             <div class="role-slider" role="tablist" aria-label="Role Selection Slider">
@@ -144,7 +145,7 @@
             </div>
           </div>
 
-          <!-- SIGN IN FORM -->
+          <!-- 1. SIGN IN FORM -->
           <form id="signInForm">
             <label>Gmail / Email Address (or Demo Username)
               <input id="loginEmail" autocomplete="username" placeholder="yourname@gmail.com" required>
@@ -153,7 +154,6 @@
               <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Enter your password" required>
             </label>
 
-            <!-- SUPER ADMIN ACCESS CODE ON SIGN IN -->
             <div id="loginSuperCodeWrap" class="hidden">
               <label>Admin Code (Super Admin Roll Code)
                 <input id="loginSuperCode" type="password" inputmode="numeric" placeholder="Enter Admin Code">
@@ -167,12 +167,12 @@
               <button type="button" class="mini-btn" data-demofill="superadmin">Super Admin</button>
             </div>
             <div class="auth-links-row">
-              <button type="button" class="text-button" id="forgotPasswordBtn">Forgot password? Send Gmail reset link</button>
+              <button type="button" class="text-button" id="forgotPasswordBtn">Forgot Password? Reset via Gmail →</button>
             </div>
             <button class="btn btn-primary full" type="submit" id="signInSubmitBtn">SIGN IN TO COMMAND DECK <span>→</span></button>
           </form>
 
-          <!-- CREATE ACCOUNT FORM -->
+          <!-- 2. CREATE ACCOUNT FORM -->
           <form id="signUpForm" class="hidden">
             <label>Full Name
               <input id="signupName" placeholder="e.g., Vinayak Sharma" required>
@@ -180,11 +180,10 @@
             <label>Gmail / Company Email Address
               <input id="signupEmail" type="email" placeholder="yourname@gmail.com" required>
             </label>
-            <label>Password (minimum 6 characters)
+            <label>Create Password (minimum 6 characters)
               <input id="signupPassword" type="password" minlength="6" placeholder="Create strong password" required>
             </label>
 
-            <!-- TEAM SELECTOR FOR EMPLOYEE / ADMIN -->
             <div id="signupTeamWrap">
               <label>Select Assigned Team
                 <select id="signupTeamSelect">
@@ -196,7 +195,6 @@
               </label>
             </div>
 
-            <!-- SUPER ADMIN VERIFICATION CODE -->
             <div id="signupSuperCodeWrap" class="hidden">
               <label>Admin Code (Super Admin Authorization)
                 <input id="signupSuperCode" type="password" inputmode="numeric" placeholder="Enter Admin Code">
@@ -208,6 +206,37 @@
               Selected role: <b>EMPLOYEE</b>. Firebase sends a live verification email to your Gmail inbox before dashboard access unlocks.
             </div>
             <button class="btn btn-primary full" type="submit" id="signUpSubmitBtn">CREATE ACCOUNT &amp; SEND GMAIL LINK <span>→</span></button>
+          </form>
+
+          <!-- 3A. FORGOT PASSWORD — STEP 1: SEND GMAIL VERIFICATION / RESET LINK -->
+          <form id="forgotPasswordForm" class="hidden">
+            <label>Registered Gmail / Email Address
+              <input id="resetEmailInput" type="email" autocomplete="email" placeholder="yourname@gmail.com" required>
+            </label>
+            <div class="notice">
+              <strong>Gmail Password Recovery:</strong>
+              <br>1. Enter your registered Gmail address above and click <b>Send Gmail Reset Link</b>.
+              <br>2. Open your Gmail inbox (check Primary &amp; Spam) and click the verified Firebase reset link.
+              <br>3. Set your new password and return to <b>Sign In</b>.
+            </div>
+            <button class="btn btn-primary full" type="submit" id="sendResetLinkBtn">SEND GMAIL RESET LINK <span>→</span></button>
+            <div class="auth-links-row">
+              <button type="button" class="text-button" id="backToSignInFromReset">← Remembered password? Back to Sign In</button>
+            </div>
+          </form>
+
+          <!-- 3B. FORGOT PASSWORD — STEP 2: COMPLETE NEW PASSWORD WHEN RETURNING FROM GMAIL LINK (oobCode) -->
+          <form id="confirmNewPasswordForm" class="hidden">
+            <div class="notice">
+              <strong>Gmail Link Verified:</strong> Set a new password for <b id="resetTargetEmailLabel">your account</b> below.
+            </div>
+            <label>New Password (minimum 6 characters)
+              <input id="newResetPassword" type="password" minlength="6" placeholder="Enter new password" required>
+            </label>
+            <label>Confirm New Password
+              <input id="confirmResetPassword" type="password" minlength="6" placeholder="Re-enter new password" required>
+            </label>
+            <button class="btn btn-primary full" type="submit" id="saveNewPasswordBtn">SAVE NEW PASSWORD &amp; CONTINUE <span>→</span></button>
           </form>
 
           <div id="authStatusBox" class="auth-status-box hidden" role="status" aria-live="polite"></div>
@@ -333,7 +362,6 @@
               <strong>Consent-First Telemetry:</strong> Cyber Deck 2.0 never runs hidden background tracking. GPS coordinates and verification photos are captured and transmitted only when you explicitly submit them.
             </div>
             <div class="content-grid">
-              <!-- OPTION A: LIVE ONE-TIME GPS CHECK-IN WITH INSTANT STREET MAP PREVIEW -->
               <div class="panel">
                 <div class="eyebrow">OPTION A • LIVE GPS CHECK-IN</div>
                 <h3>Voluntary One-Time Location Check-In</h3>
@@ -355,7 +383,6 @@
                 <pre id="locationOutput" class="output top-gap">No GPS location submitted yet. Check the consent box and click "Capture & Submit Live GPS".</pre>
               </div>
 
-              <!-- OPTION B: PHOTO VERIFICATION ALTERNATIVE -->
               <div class="panel">
                 <div class="eyebrow">OPTION B • ALTERNATIVE TO GPS</div>
                 <h3>Photo Evidence Verification</h3>
@@ -400,7 +427,6 @@
           <!-- ==================== PANEL: VIDEO MESSAGES & LIVE WEBRTC CALLS ==================== -->
           <section class="dash-panel" id="panel-comms">
             <div class="content-grid">
-              <!-- RECORDED VIDEO MESSAGES -->
               <div class="panel">
                 <div class="eyebrow">ASYNC VIDEO BRIEFINGS</div>
                 <h3>Recorded Video Messages</h3>
@@ -429,7 +455,6 @@
                 </div>
               </div>
 
-              <!-- LIVE PEER-TO-PEER WEBRTC VIDEO CALLS -->
               <div class="panel">
                 <div class="eyebrow">PEER-TO-PEER WEBRTC</div>
                 <h3>Live Video Call</h3>
