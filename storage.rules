@@ -1,0 +1,62 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function empDoc() {
+      return firestore.get(/databases/(default)/documents/employees/$(request.auth.uid)).data;
+    }
+
+    function isApproved() {
+      return signedIn() && empDoc().approval == "approved";
+    }
+
+    function isSuperAdmin() {
+      return isApproved() && empDoc().role == "superadmin";
+    }
+
+    function isAdminOfTeam(teamId) {
+      return isApproved() && empDoc().role == "admin" && empDoc().teamId == teamId;
+    }
+
+    // Photo verification evidence:
+    // Path: verifications/{teamId}/{uid}/{fileName}
+    match /verifications/{teamId}/{uid}/{fileName} {
+      allow read: if isApproved() && (
+        request.auth.uid == uid
+        || isAdminOfTeam(teamId)
+        || isSuperAdmin()
+      );
+
+      allow write: if isApproved()
+        && request.auth.uid == uid
+        && empDoc().teamId == teamId
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Recorded video messages:
+    // Path: videoMessages/{teamId}/{uid}/{fileName}
+    match /videoMessages/{teamId}/{uid}/{fileName} {
+      allow read: if isApproved() && (
+        request.auth.uid == uid
+        || isAdminOfTeam(teamId)
+        || isSuperAdmin()
+      );
+
+      allow write: if isApproved()
+        && request.auth.uid == uid
+        && empDoc().teamId == teamId
+        && request.resource.size < 35 * 1024 * 1024
+        && request.resource.contentType.matches('video/(webm|mp4|quicktime)');
+    }
+
+    // Deny all other paths by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

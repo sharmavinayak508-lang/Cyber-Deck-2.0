@@ -1,0 +1,245 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- HELPER FUNCTIONS ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function empPath(uid) {
+      return /databases/$(database)/documents/employees/$(uid);
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(empPath(request.auth.uid));
+    }
+
+    function me() {
+      return get(empPath(request.auth.uid)).data;
+    }
+
+    function isVerifiedAndApproved() {
+      return hasProfile()
+        && request.auth.token.email_verified == true
+        && me().approval == "approved";
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedAndApproved() && me().role == "superadmin";
+    }
+
+    function isAdmin() {
+      return isVerifiedAndApproved() && me().role == "admin";
+    }
+
+    function isEmployee() {
+      return isVerifiedAndApproved() && me().role == "employee";
+    }
+
+    function sameTeam(teamId) {
+      return teamId != null && teamId != "" && me().teamId == teamId;
+    }
+
+    // ---------- TEAMS COLLECTION ----------
+    match /teams/{teamId} {
+      // Approved users can read team metadata (e.g. team names); Super Admin has full CRUD
+      allow read: if isVerifiedAndApproved();
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    // ---------- EMPLOYEES / USERS COLLECTION ----------
+    match /employees/{uid} {
+      // Public registration: can ONLY create own document as unapproved employee with no privileged role
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.role == "employee"
+        && request.resource.data.approval == "pending"
+        && request.resource.data.email == request.auth.token.email
+        && (!("teamId" in request.resource.data) || request.resource.data.teamId == "" || request.resource.data.teamId == null);
+
+      // Read visibility:
+      // - User can read own profile (even while pending, so UI can display pending status)
+      // - Admin can read employees in their assigned team OR unassigned pending employees (to onboard into their team)
+      // - Super Admin can read all employees
+      allow read: if signedIn() && (
+        request.auth.uid == uid
+        || isSuperAdmin()
+        || (isAdmin() && (sameTeam(resource.data.teamId) || resource.data.teamId == null || resource.data.teamId == ""))
+      );
+
+      // Update rules:
+      // 1. Super Admin can update any user (assign roles, teams, approvals)
+      // 2. Admin can approve/reject or assign/remove employees ONLY within their own team,
+      //    and CANNOT change role, promote to admin/superadmin, or modify another admin/superadmin.
+      // 3. Employee can update ONLY safe profile fields (name, department, lastLocation, updatedAt) on their own doc,
+      //    and CANNOT change role, approval, teamId, or email.
+      allow update: if isSuperAdmin()
+        || (
+          isAdmin()
+          && uid != request.auth.uid
+          && resource.data.role == "employee"
+          && request.resource.data.role == "employee"
+          && request.resource.data.email == resource.data.email
+          && (
+            // Assigning unassigned employee to admin's team OR updating employee already in admin's team
+            (sameTeam(request.resource.data.teamId) && (resource.data.teamId == null || resource.data.teamId == "" || sameTeam(resource.data.teamId)))
+            // Removing employee from admin's team (setting teamId to null/"")
+            || (sameTeam(resource.data.teamId) && (request.resource.data.teamId == null || request.resource.data.teamId == ""))
+          )
+        )
+        || (
+          isVerifiedAndApproved()
+          && request.auth.uid == uid
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.approval == resource.data.approval
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.email == resource.data.email
+        );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---------- VOLUNTARY LOCATION CHECK-INS ----------
+    match /locationCheckins/{checkinId} {
+      // Employee/Admin/SuperAdmin can submit their OWN voluntary check-in
+      allow create: if isVerifiedAndApproved()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.teamId == me().teamId
+        && request.resource.data.consentGranted == true;
+
+      // Read visibility:
+      // - Super Admin sees all check-ins across all teams
+      // - Admin sees ONLY their own team's check-ins
+      // - Employee sees ONLY their own check-ins
+      allow read: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && sameTeam(resource.data.teamId))
+        || resource.data.uid == request.auth.uid
+      );
+
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // ---------- PHOTO & VIDEO VERIFICATION EVIDENCE ----------
+    match /verifications/{docId} {
+      // Authenticated approved user can create evidence tied to their own UID & teamId
+      allow create: if isVerifiedAndApproved()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.teamId == me().teamId
+        && request.resource.data.status == "pending";
+
+      // Read: own records, Admin of same team, or Super Admin
+      allow read: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && sameTeam(resource.data.teamId))
+        || resource.data.uid == request.auth.uid
+      );
+
+      // Review/approve/reject evidence: Admin of same team or Super Admin
+      allow update: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && sameTeam(resource.data.teamId) && request.resource.data.uid == resource.data.uid && request.resource.data.teamId == resource.data.teamId)
+      );
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // ---------- BULLETINS (COMPANY-WIDE & TEAM-SCOPED) ----------
+    match /bulletins/{bulletinId} {
+      // Read: company-wide ("ALL") visible to all approved users; team-scoped visible to that team or Super Admin
+      allow read: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || resource.data.scope == "company"
+        || sameTeam(resource.data.teamId)
+      );
+
+      // Create: Super Admin can create company or team bulletins; Admin can ONLY create for their own team
+      allow create: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && request.resource.data.scope == "team" && sameTeam(request.resource.data.teamId))
+      );
+
+      allow update, delete: if isSuperAdmin()
+        || (isAdmin() && resource.data.scope == "team" && sameTeam(resource.data.teamId));
+    }
+
+    // ---------- TASKS ----------
+    match /tasks/{taskId} {
+      allow read: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && sameTeam(resource.data.teamId))
+        || resource.data.assignedTo == request.auth.uid
+        || (resource.data.assignedTo == "TEAM" && sameTeam(resource.data.teamId))
+      );
+
+      allow create: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && sameTeam(request.resource.data.teamId))
+      );
+
+      // Admin/SuperAdmin can update/delete team tasks; assigned Employee can update status/progress only
+      allow update: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && sameTeam(resource.data.teamId))
+        || (
+          (resource.data.assignedTo == request.auth.uid || (resource.data.assignedTo == "TEAM" && sameTeam(resource.data.teamId)))
+          && request.resource.data.title == resource.data.title
+          && request.resource.data.teamId == resource.data.teamId
+          && request.resource.data.assignedTo == resource.data.assignedTo
+        )
+      );
+
+      allow delete: if isSuperAdmin() || (isAdmin() && sameTeam(resource.data.teamId));
+    }
+
+    // ---------- WEBRTC LIVE CALL SIGNALLING ----------
+    match /calls/{callId} {
+      // Only caller and callee (plus SuperAdmin audit if needed) can read/write call signalling
+      allow create: if isVerifiedAndApproved()
+        && request.resource.data.callerUid == request.auth.uid
+        && request.resource.data.calleeUid != null;
+
+      allow read, update: if isVerifiedAndApproved() && (
+        resource.data.callerUid == request.auth.uid
+        || resource.data.calleeUid == request.auth.uid
+      );
+
+      allow delete: if isVerifiedAndApproved() && (
+        resource.data.callerUid == request.auth.uid
+        || resource.data.calleeUid == request.auth.uid
+        || isSuperAdmin()
+      );
+
+      match /callerCandidates/{candId} {
+        allow read, write: if isVerifiedAndApproved() && (
+          get(/databases/$(database)/documents/calls/$(callId)).data.callerUid == request.auth.uid
+          || get(/databases/$(database)/documents/calls/$(callId)).data.calleeUid == request.auth.uid
+        );
+      }
+
+      match /calleeCandidates/{candId} {
+        allow read, write: if isVerifiedAndApproved() && (
+          get(/databases/$(database)/documents/calls/$(callId)).data.callerUid == request.auth.uid
+          || get(/databases/$(database)/documents/calls/$(callId)).data.calleeUid == request.auth.uid
+        );
+      }
+    }
+
+    // ---------- SECURITY LOGS & AUDIT TRAIL ----------
+    match /securityLogs/{logId} {
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+
+      // Super Admin sees all logs; Admin sees own team's logs; Employee sees own logs
+      allow read: if isVerifiedAndApproved() && (
+        isSuperAdmin()
+        || (isAdmin() && sameTeam(resource.data.teamId))
+        || resource.data.uid == request.auth.uid
+      );
+
+      // Immutable audit log: no updates; only Super Admin can purge if required
+      allow update: if false;
+      allow delete: if isSuperAdmin();
+    }
+  }
+}

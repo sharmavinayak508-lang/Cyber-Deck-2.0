@@ -1,0 +1,59 @@
+================================================================================
+                        B.TECH COMPUTER SCIENCE PROJECT REPORT
+================================================================================
+PROJECT TITLE : CYBER DECK 2.0 — Secure. Verify. Control.
+CATEGORY      : Cybersecurity / Employee Security & Access Management Platform
+DEVELOPER     : Vinayak Sharma (B.Tech Computer Science & Engineering)
+================================================================================
+
+1. ABSTRACT
+CYBER DECK 2.0 is a role-based enterprise cybersecurity and workforce access governance platform designed to enforce least-privilege access control, team-level data isolation, consent-driven location and photographic evidence verification, encrypted peer-to-peer communications, and tamper-evident audit logging. Built upon a modern glassmorphic command-center architecture, the system integrates Firebase Authentication, Cloud Firestore, Firebase Storage, Google Maps JavaScript API, and WebRTC.
+
+2. PROBLEM STATEMENT
+Traditional employee portals frequently suffer from flat privilege hierarchies, unverified account onboarding, cross-team data leakage, and opaque tracking mechanisms. Organizations require a structured security platform where:
+- Public registrations cannot self-assign administrative privileges.
+- Operational teams are strictly isolated so a Team Admin manages only one assigned team.
+- Location and camera verification occur strictly with explicit user consent and transparent timestamp auditing.
+
+3. SYSTEM ARCHITECTURE & TECHNOLOGY STACK
+- Frontend Layer       : Semantic HTML5, Responsive CSS3 (Glassmorphism + 5 Persistent Themes), Modular ES6+ JavaScript.
+- Identity & Auth      : Firebase Authentication (Email/Password + Mandatory Email Verification).
+- Database & Signalling: Cloud Firestore (Collections: employees, teams, locationCheckins, verifications, bulletins, tasks, calls, securityLogs).
+- Media Storage        : Firebase Storage (Path-isolated verification photos and WebM recorded video messages).
+- Geolocation & Maps   : W3C Geolocation API (one-time opt-in) + Google Maps JavaScript API (with Tactical Grid fallback).
+- Real-Time Comms      : HTML5 MediaRecorder API + WebRTC RTCPeerConnection over Firestore SDP/ICE signalling.
+- Backend Security     : Declarative Firestore Security Rules (firestore.rules) and Storage Security Rules (storage.rules).
+
+4. ROLE-BASED ACCESS CONTROL (RBAC) MATRIX
+A. Employee (Least-Privilege Operator):
+   - Views personal profile, verification status, company-wide bulletins, and own team bulletins.
+   - Views and updates status of tasks assigned to them or their team.
+   - Submits voluntary one-time GPS check-ins OR uploads verification photos with a user-claimed capture timestamp.
+   - Records video messages and participates in WebRTC video calls.
+   - Restricted from viewing Google Maps dashboards, other employees' private locations, or administrative controls.
+
+B. Admin (Single-Team Supervisor):
+   - Strictly bound to exactly one assigned team (e.g., Team Alpha).
+   - Approves/rejects employees within their team, onboards unassigned employees, and removes members from their team.
+   - Reviews team photo/video evidence (comparing user-claimed capture time vs. server upload timestamp).
+   - Views Google Maps check-ins, bulletins, tasks, and security logs strictly for their assigned team.
+   - Cannot view other teams, promote Admins/Super Admins, or alter their own role/team assignment.
+
+C. Super Admin (Organisation Authority):
+   - Full organisation-wide visibility across all teams (initialised with Alpha, Beta, Gamma, Delta; dynamically extensible).
+   - Creates and deletes teams, promotes approved employees to Team Admin (1 Admin = 1 Team), and reassigns personnel.
+   - Views global Google Maps check-ins filtered by team and employee, publishes company-wide bulletins, and exports SIEM audit logs.
+
+5. PRIVACY, CONSENT & SECURITY CONTROLS
+- Zero-Trust Onboarding: Public sign-up forces role="employee" and approval="pending" in both client logic and Firestore Security Rules.
+- No Hardcoded Backdoors: Super Admin access is never gated by frontend passwords; it relies on verified Firebase UIDs and Firestore Rules.
+- Timestamp Integrity: Photo verification explicitly distinguishes user-entered capture timestamps from server-generated upload timestamps.
+- Zero Covert Surveillance: GPS capture requires explicit checkbox consent and browser permission per submission; WebRTC live calls are unrecorded streams requiring dual-party consent indicators.
+
+6. VERIFICATION & TESTING SUMMARY
+- Static syntax validation, DOM ID/event binding verification, and schema alignment across app.js, index.html, firestore.rules, and storage.rules were completed.
+- Demo Sandbox workflows (Employee, Admin, Super Admin role switching, dynamic team creation, task/bulletin scoping, CSV export, and theme persistence) are fully operational locally.
+- Live Firebase, Google Maps tile rendering, and cross-network WebRTC calls depend on active network connectivity and external project configuration (Firebase Rules deployment, Maps API key, and TURN server for symmetric NATs).
+
+7. CONCLUSION
+CYBER DECK 2.0 demonstrates how modern web technologies and backend-enforced security rules combine to deliver a practical, privacy-respecting enterprise security management platform suitable for academic demonstration and foundational SOC/IT governance workflows.
