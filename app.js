@@ -1,6 +1,6 @@
 /* ============================================================================
    CYBER DECK 2.0 PRO — Core Application Engine
-   - Live Firebase Auth + Gmail Verification + Password Reset
+   - Live Firebase Auth + Gmail Verification + Gmail Password Reset + oobCode Handler
    - 3-Tier Role Slider (Employee | Admin | Super Admin with Roll Code 11242504)
    - Real Street Map Engine (Leaflet + OpenStreetMap / Dark / Satellite) + Google Maps API support
    ============================================================================ */
@@ -18,6 +18,7 @@ let auth = null;
 let db = null;
 let storage = null;
 let liveReady = false;
+let activePasswordResetCode = null;
 
 // Media & WebRTC state
 let photoCameraStream = null;
@@ -358,7 +359,7 @@ $("themeSelect").onchange = (e) => {
 };
 
 /* ============================================================================
-   2. FIREBASE INITIALIZATION & LIVE GMAIL AUTH STATE
+   2. FIREBASE INITIALIZATION & LIVE GMAIL AUTH + PASSWORD RESET LINK HANDLER
    ============================================================================ */
 function initFirebase() {
   try {
@@ -375,6 +376,9 @@ function initFirebase() {
     storage = firebase.storage ? firebase.storage() : null;
     liveReady = true;
     $("envStatusText").textContent = "FIREBASE LIVE";
+
+    // Handle returning Firebase email action links (resetPassword or verifyEmail)
+    handleIncomingFirebaseEmailAction();
 
     auth.onAuthStateChanged(async (user) => {
       if (mode !== "live") return;
@@ -405,6 +409,37 @@ function initFirebase() {
     console.error("Firebase initialization error:", err);
     $("envStatusText").textContent = "FIREBASE ERROR";
     return false;
+  }
+}
+
+async function handleIncomingFirebaseEmailAction() {
+  if (!liveReady || !auth) return;
+  const params = new URLSearchParams(window.location.search);
+  const actionMode = params.get("mode");
+  const oobCode = params.get("oobCode");
+  if (!actionMode || !oobCode) return;
+
+  if (actionMode === "resetPassword") {
+    try {
+      const email = await auth.verifyPasswordResetCode(oobCode);
+      activePasswordResetCode = oobCode;
+      openAuthPortal("live", "confirm-reset");
+      $("resetTargetEmailLabel").textContent = email;
+      showAuthStatus(`<strong>Verified Gmail Link:</strong> Enter and confirm your new password for <b>${escapeHtml(email)}</b>.`);
+    } catch (err) {
+      openAuthPortal("live", "reset");
+      showAuthStatus(`<strong>Reset Link Expired or Invalid:</strong> ${escapeHtml(err.message)}. Please request a fresh Gmail reset link below.`);
+    }
+  } else if (actionMode === "verifyEmail") {
+    try {
+      await auth.applyActionCode(oobCode);
+      openAuthPortal("live", "signin");
+      showAuthStatus("<strong>Gmail Verified Successfully!</strong> Your email address is now verified. Sign in below to open your dashboard.");
+      toast("Gmail verified! You can now sign in.");
+    } catch (err) {
+      openAuthPortal("live", "signin");
+      showAuthStatus(`<strong>Verification Notice:</strong> ${escapeHtml(err.message)}`);
+    }
   }
 }
 
@@ -441,7 +476,7 @@ async function logEvent(category, details, status = "SUCCESS", explicitTeamId = 
 }
 
 /* ============================================================================
-   4. ROLE SLIDER, LIVE GMAIL SIGNUP & SIGN IN
+   4. ROLE SLIDER, LIVE GMAIL SIGNUP, SIGN IN & FORGOT PASSWORD
    ============================================================================ */
 function setAuthSliderRole(roleVal) {
   selectedAuthRole = roleVal;
@@ -495,6 +530,7 @@ function openAuthPortal(targetMode, defaultTab = "signin") {
     $("authHeading").innerHTML = "Demo<br><span class='gradient-text'>Command Deck.</span>";
     $("authDesc").textContent = "Slide between Employee, Single-Team Admin, and Super Admin roles to explore all three dashboards locally.";
     $("signUpTab").classList.add("hidden");
+    $("resetTab").classList.add("hidden");
     $("demoQuickPills").classList.remove("hidden");
     $("forgotPasswordBtn").classList.add("hidden");
     $("loginSuperCodeWrap").classList.add("hidden");
@@ -502,8 +538,9 @@ function openAuthPortal(targetMode, defaultTab = "signin") {
   } else {
     $("authModeLabel").textContent = "ENVIRONMENT 01 • LIVE FIREBASE & GMAIL AUTH";
     $("authHeading").innerHTML = "Identity<br><span class='gradient-text'>Verification.</span>";
-    $("authDesc").textContent = "Select Employee, Admin, or Super Admin on the slider above. Super Admin requires the authorized Admin Code.";
+    $("authDesc").textContent = "Sign in, create a new account with role selection, or reset a forgotten password via live Gmail verification.";
     $("signUpTab").classList.remove("hidden");
+    $("resetTab").classList.remove("hidden");
     $("demoQuickPills").classList.add("hidden");
     $("forgotPasswordBtn").classList.remove("hidden");
     switchAuthTab(defaultTab);
@@ -516,12 +553,26 @@ function openAuthPortal(targetMode, defaultTab = "signin") {
 
 function switchAuthTab(tab) {
   const isSignIn = tab === "signin";
+  const isSignUp = tab === "signup";
+  const isReset = tab === "reset";
+  const isConfirmReset = tab === "confirm-reset";
+
   $("signInForm").classList.toggle("hidden", !isSignIn);
-  $("signUpForm").classList.toggle("hidden", isSignIn);
+  $("signUpForm").classList.toggle("hidden", !isSignUp);
+  $("forgotPasswordForm").classList.toggle("hidden", !isReset);
+  $("confirmNewPasswordForm").classList.toggle("hidden", !isConfirmReset);
+
   $("signInTab").classList.toggle("active", isSignIn);
-  $("signUpTab").classList.toggle("active", !isSignIn);
+  $("signUpTab").classList.toggle("active", isSignUp);
+  $("resetTab").classList.toggle("active", isReset || isConfirmReset);
+
+  // Hide role slider during password reset screens
+  $("authRoleSliderWrap").classList.toggle("hidden", isReset || isConfirmReset);
+
   clearAuthStatus();
-  setAuthSliderRole(selectedAuthRole);
+  if (isSignIn || isSignUp) {
+    setAuthSliderRole(selectedAuthRole);
+  }
 }
 
 $("liveSignInBtn").onclick = () => openAuthPortal("live", "signin");
@@ -529,6 +580,19 @@ $("liveSignUpBtn").onclick = () => openAuthPortal("live", "signup");
 $("demoEnter").onclick = () => openAuthPortal("demo", "signin");
 $("signInTab").onclick = () => switchAuthTab("signin");
 $("signUpTab").onclick = () => switchAuthTab("signup");
+$("resetTab").onclick = () => {
+  const typedEmail = $("loginEmail").value.trim();
+  if (typedEmail.includes("@")) $("resetEmailInput").value = typedEmail;
+  switchAuthTab("reset");
+};
+
+$("forgotPasswordBtn").onclick = () => {
+  const typedEmail = $("loginEmail").value.trim();
+  if (typedEmail.includes("@")) $("resetEmailInput").value = typedEmail;
+  switchAuthTab("reset");
+};
+
+$("backToSignInFromReset").onclick = () => switchAuthTab("signin");
 
 document.querySelectorAll("[data-back]").forEach((btn) => {
   btn.onclick = () => {
@@ -550,6 +614,67 @@ document.querySelectorAll("[data-demofill]").forEach((btn) => {
     $("loginPassword").value = "demo1234";
   };
 });
+
+// FORGOT PASSWORD — STEP 1: SEND LIVE GMAIL RESET LINK
+$("forgotPasswordForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!liveReady || !auth) {
+    showAuthStatus("Firebase is not connected. Check your internet connection.");
+    return;
+  }
+  const email = $("resetEmailInput").value.trim();
+  if (!email) return;
+
+  try {
+    $("sendResetLinkBtn").disabled = true;
+    showAuthStatus("Dispatching password reset verification link to Gmail...");
+
+    await auth.sendPasswordResetEmail(email, {
+      url: window.location.href.split("?")[0].split("#")[0]
+    });
+
+    showAuthStatus(
+      `<strong>Password Reset Link Sent to ${escapeHtml(email)}!</strong><br>` +
+      `1. Open your Gmail inbox (check Primary and Spam/Promotions).<br>` +
+      `2. Click the Firebase password reset link in the email.<br>` +
+      `3. Enter your new password, then return here to Sign In.`
+    );
+    toast("Password reset link sent to your Gmail!");
+  } catch (err) {
+    showAuthStatus(`<strong>Reset Error:</strong> ${escapeHtml(err.message)}`);
+  } finally {
+    $("sendResetLinkBtn").disabled = false;
+  }
+};
+
+// FORGOT PASSWORD — STEP 2: CONFIRM NEW PASSWORD FROM oobCode LINK
+$("confirmNewPasswordForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!liveReady || !auth || !activePasswordResetCode) {
+    showAuthStatus("Invalid or missing reset token. Request a new reset link.");
+    return;
+  }
+  const p1 = $("newResetPassword").value;
+  const p2 = $("confirmResetPassword").value;
+  if (p1 !== p2) {
+    showAuthStatus("<strong>Password Mismatch:</strong> Both password fields must match.");
+    return;
+  }
+
+  try {
+    $("saveNewPasswordBtn").disabled = true;
+    await auth.confirmPasswordReset(activePasswordResetCode, p1);
+    activePasswordResetCode = null;
+    window.history.replaceState({}, document.title, window.location.pathname);
+    switchAuthTab("signin");
+    showAuthStatus("<strong>New Password Saved!</strong> Your Gmail account password has been updated. Sign in below with your new password.");
+    toast("Password updated successfully!");
+  } catch (err) {
+    showAuthStatus(`<strong>Could Not Update Password:</strong> ${escapeHtml(err.message)}`);
+  } finally {
+    $("saveNewPasswordBtn").disabled = false;
+  }
+};
 
 // LIVE CREATE ACCOUNT WITH SLIDER ROLE + SUPER ADMIN CODE (11242504)
 $("signUpForm").onsubmit = async (e) => {
@@ -597,7 +722,7 @@ $("signUpForm").onsubmit = async (e) => {
     await db.collection("employees").doc(cred.user.uid).set(userPayload);
 
     await cred.user.sendEmailVerification({
-      url: window.location.href.split("#")[0]
+      url: window.location.href.split("?")[0].split("#")[0]
     });
 
     await db.collection("securityLogs").add({
@@ -633,7 +758,7 @@ $("resendVerify").onclick = async () => {
   try {
     if (auth && auth.currentUser) {
       await auth.currentUser.sendEmailVerification({
-        url: window.location.href.split("#")[0]
+        url: window.location.href.split("?")[0].split("#")[0]
       });
       showAuthStatus(`<strong>Fresh Verification Link Sent!</strong> Check ${escapeHtml(auth.currentUser.email)} (including Spam folder).`);
       toast("Verification email re-sent.");
@@ -672,23 +797,6 @@ $("checkVerifyNow").onclick = async () => {
     await enterDashboard();
   } catch (err) {
     showAuthStatus(`<strong>Error:</strong> ${escapeHtml(err.message)}`);
-  }
-};
-
-// FORGOT PASSWORD (LIVE GMAIL RESET LINK)
-$("forgotPasswordBtn").onclick = async () => {
-  if (mode !== "live" || !liveReady) return;
-  const email = $("loginEmail").value.trim();
-  if (!email || !email.includes("@")) {
-    showAuthStatus("Enter your Gmail address in the Email field above, then click <b>Forgot password</b>.");
-    return;
-  }
-  try {
-    await auth.sendPasswordResetEmail(email);
-    showAuthStatus(`<strong>Password Reset Email Sent!</strong> Check <b>${escapeHtml(email)}</b> for the Firebase password reset link.`);
-    toast("Password reset link sent to Gmail.");
-  } catch (err) {
-    showAuthStatus(`<strong>Reset Error:</strong> ${escapeHtml(err.message)}`);
   }
 };
 
