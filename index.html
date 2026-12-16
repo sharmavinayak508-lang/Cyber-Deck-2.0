@@ -1,3 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CYBER DECK 2.0 PRO | Secure. Verify. Control.</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="fire">
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="glow glow-one" aria-hidden="true"></div>
+  <div class="glow glow-two" aria-hidden="true"></div>
+
+  <!-- TOP COMMAND BAR -->
+  <header class="topbar">
+    <a class="brand" href="#" id="brandHome" title="Return to Environment Portal">
+      <span class="brand-mark">CD</span>
+      <span>CYBER <span class="accent">DECK</span> <span class="ver-pill">2.0 PRO</span>
+        <small>SECURE. VERIFY. CONTROL.</small>
+      </span>
+    </a>
+
+    <div class="top-actions">
+      <span class="live-pill" id="envStatusPill"><i></i> <span id="envStatusText">FIREBASE LINKED</span></span>
+      <div class="theme-picker">
+        <label for="themeSelect" class="sr-only">Select Interface Theme</label>
+        <select id="themeSelect" aria-label="Interface Theme">
+          <option value="fire">Theme: Fire (Orange/Red)</option>
+          <option value="ice">Theme: Ice (Cyan/Blue)</option>
+          <option value="emerald">Theme: Emerald (Green)</option>
+          <option value="royal">Theme: Royal (Blue/Gold)</option>
+          <option value="violet">Theme: Violet (Purple)</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== 1. LANDING / INDEX PORTAL ==================== -->
+    <section id="homeView" class="view active">
+      <div class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow">ENTERPRISE WORKFORCE SECURITY &amp; ACCESS GOVERNANCE</div>
+          <h1>One deck.<br><span class="gradient-text">Zero blind spots.</span></h1>
+          <p>Production-grade 3-tier role isolation (Employee, Single-Team Admin, Organisation Super Admin), live Gmail verification via Firebase Auth, interactive street-level GPS mapping, photo/video evidence auditing, and WebRTC comms.</p>
+          <div class="hero-tags">
+            <span>LIVE GMAIL VERIFICATION</span>
+            <span>3-TIER RBAC PANELS</span>
+            <span>SINGLE-TEAM ISOLATION</span>
+            <span>REAL STREET &amp; GOOGLE MAPS</span>
+            <span>WEBRTC VIDEO COMMS</span>
+            <span>SIEM CSV REPORTS</span>
+          </div>
+        </div>
+        <div class="hero-emblem">
+          <div class="emblem-ring">
+            <div class="emblem-inner">
+              <svg width="70" height="70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M12 2L3 6v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V6l-9-4z"/>
+                <path d="M9 12l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+          </div>
+          <div class="emblem-caption">CYBER DECK <b>2.0 PRO</b></div>
+        </div>
+      </div>
+
+      <div class="mode-grid">
+        <article class="mode-card featured">
+          <div class="mode-head">
+            <span class="mode-icon">⬡</span>
+            <span class="eyebrow">LIVE CLOUD PRODUCTION</span>
+          </div>
+          <h2>Live Firebase &amp; Gmail Mode</h2>
+          <p>Authenticate with real Gmail/Email accounts, receive live Firebase verification emails, store GPS coordinates &amp; evidence in Cloud Firestore/Storage, and enforce backend Security Rules.</p>
+          <div class="button-row">
+            <button class="btn btn-primary" id="liveSignInBtn">SIGN IN (LIVE) <span>→</span></button>
+            <button class="btn btn-outline" id="liveSignUpBtn">CREATE ACCOUNT <span>+</span></button>
+          </div>
+          <div class="cred-box">
+            <div><b>Firebase Project:</b> <code>cyber-shield-11c28</code> (Pre-configured)</div>
+            <div><b>Role Slider Access:</b> Choose <code>Employee</code>, <code>Admin</code>, or <code>Super Admin</code> (requires Admin Code) with live Gmail verification.</div>
+          </div>
+        </article>
+
+        <article class="mode-card">
+          <div class="mode-head">
+            <span class="mode-icon">◈</span>
+            <span class="eyebrow">LOCAL SANDBOX</span>
+          </div>
+          <h2>Interactive Demo Sandbox</h2>
+          <p>Test all three distinct role dashboards instantly using browser <code>localStorage</code> with pre-seeded teams (Alpha, Beta, Gamma, Delta), live browser GPS capture, and street maps.</p>
+          <button class="btn btn-ghost full" id="demoEnter">LAUNCH DEMO SANDBOX <span>→</span></button>
+          <div class="cred-box">
+            <div><b>Employee (Alpha):</b> <code>employee</code> / <code>demo1234</code></div>
+            <div><b>Team Admin (Alpha):</b> <code>admin</code> / <code>demo1234</code></div>
+            <div><b>Super Admin (Org):</b> <code>superadmin</code> / <code>demo1234</code></div>
+          </div>
+        </article>
+      </div>
+
+      <div class="role-strip">
+        <span>EMPLOYEE PANEL</span>
+        <span>TEAM ADMIN PANEL</span>
+        <span>SUPER ADMIN PANEL</span>
+        <span>LIVE GPS STREET TELEMETRY</span>
+        <span>FIRESTORE &amp; STORAGE RULES</span>
+      </div>
+    </section>
+
+    <!-- ==================== 2. AUTHENTICATION VIEW (SIGN IN / CREATE ACCOUNT) ==================== -->
+    <section id="authView" class="view">
+      <button class="back-link" data-back>← Return to Portal Home</button>
+      <div class="auth-layout">
+        <div class="auth-info">
+          <div class="eyebrow" id="authModeLabel">LIVE FIREBASE &amp; GMAIL AUTHENTICATION</div>
+          <h1 id="authHeading">Identity<br><span class="gradient-text">Verification.</span></h1>
+          <p class="muted" id="authDesc">Sign in with your verified Gmail/work account or create a new Employee account. Firebase sends a real verification link to your Gmail inbox before access is activated.</p>
+          <div class="security-badges">
+            <div class="sec-badge"><b>Live Gmail Verification</b><span>Real verification link sent via Firebase Auth</span></div>
+            <div class="sec-badge"><b>3-Tier Role Slider</b><span>Choose Employee, Admin, or Super Admin</span></div>
+            <div class="sec-badge"><b>Backend Rule Enforcement</b><span>Protected by firestore.rules &amp; storage.rules</span></div>
+          </div>
+        </div>
+
+        <div class="panel auth-panel">
+          <div class="auth-tabs">
+            <button class="tab active" id="signInTab" type="button">Sign In / Log In</button>
+            <button class="tab" id="signUpTab" type="button">Create Account</button>
+          </div>
+
           <!-- ROLE SLIDER SELECTOR (LIVE & DEMO) -->
           <div class="role-slider-wrap" id="authRoleSliderWrap">
             <span class="slider-caption">SELECT ACCESS ROLE</span>
@@ -74,3 +209,616 @@
             </div>
             <button class="btn btn-primary full" type="submit" id="signUpSubmitBtn">CREATE ACCOUNT &amp; SEND GMAIL LINK <span>→</span></button>
           </form>
+
+          <div id="authStatusBox" class="auth-status-box hidden" role="status" aria-live="polite"></div>
+          <div class="button-row top-gap">
+            <button id="resendVerify" class="btn btn-outline btn-small hidden" type="button">RESEND GMAIL VERIFICATION</button>
+            <button id="checkVerifyNow" class="btn btn-primary btn-small hidden" type="button">I VERIFIED MY GMAIL — CONTINUE →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. ROLE-ISOLATED COMMAND CENTER ==================== -->
+    <section id="dashboardView" class="view">
+      <div class="workspace-shell">
+        <!-- LEFT SIDEBAR NAVIGATION -->
+        <aside class="sidebar">
+          <div class="sidebar-user-card">
+            <div class="avatar-ring" id="userAvatarInitials">VS</div>
+            <div class="sidebar-user-meta">
+              <strong id="sidebarUserName">User Name</strong>
+              <span id="roleBadge" class="role-badge">EMPLOYEE</span>
+              <small id="sidebarTeamTag" class="team-chip">Team: Unassigned</small>
+            </div>
+          </div>
+
+          <div class="nav-section-label" id="navScopeLabel">WORKSPACE NAVIGATION</div>
+          <nav class="side-nav" id="dashNav" aria-label="Role Navigation"></nav>
+
+          <div class="sidebar-footer">
+            <div class="session-indicator">
+              <span class="pulse-dot"></span>
+              <span id="sessionModeBadge">LIVE FIREBASE</span>
+            </div>
+            <button id="logoutBtn" class="btn btn-outline full btn-small" type="button">SIGN OUT SECURELY ↗</button>
+          </div>
+        </aside>
+
+        <!-- MAIN WORKSPACE CONTENT -->
+        <div class="workspace-main">
+          <div class="dash-head">
+            <div>
+              <div class="eyebrow" id="dashRoleEyebrow">EMPLOYEE SECURITY PORTAL</div>
+              <h1 id="dashHeading">Command <span class="gradient-text">Deck.</span></h1>
+              <p class="muted" id="dashSubtitle">Personal verification, assigned operations, and encrypted communications.</p>
+            </div>
+            <div class="dash-head-actions">
+              <button class="btn btn-ghost btn-small" id="refreshWorkspaceBtn" type="button">↻ SYNC DATA</button>
+            </div>
+          </div>
+
+          <!-- PENDING APPROVAL BANNER -->
+          <div id="pendingApprovalBanner" class="pending-banner hidden">
+            <div>
+              <strong>Account Pending Administrator Approval</strong>
+              <p>Your Gmail address is verified, and your profile is registered in Firestore. A Team Admin or Super Admin must assign your team and approve your account before team data becomes accessible.</p>
+            </div>
+            <span class="badge warn">PENDING APPROVAL</span>
+          </div>
+
+          <!-- ROLE-SPECIFIC KPI CARDS -->
+          <div class="stat-grid" id="statGrid"></div>
+
+          <!-- ==================== PANEL: OVERVIEW ==================== -->
+          <section class="dash-panel active" id="panel-overview">
+            <div class="content-grid">
+              <div class="panel">
+                <div class="panel-title">
+                  <div>
+                    <div class="eyebrow">IDENTITY &amp; CLEARANCE</div>
+                    <h3>Operator Profile</h3>
+                  </div>
+                  <span class="status-dot" id="overviewStatusDot">● GMAIL VERIFIED</span>
+                </div>
+                <div class="profile-list">
+                  <div><small>FULL NAME</small><b id="profileName">—</b></div>
+                  <div><small>GMAIL / EMAIL</small><b id="profileEmail">—</b></div>
+                  <div><small>ASSIGNED ROLE</small><b id="profileRole">—</b></div>
+                  <div><small>ASSIGNED TEAM</small><b id="profileTeam">—</b></div>
+                  <div><small>GMAIL STATUS</small><b id="profileVerified">—</b></div>
+                  <div><small>APPROVAL STATUS</small><b id="profileApproval">—</b></div>
+                </div>
+                <form id="profileUpdateForm" class="inline-form top-gap">
+                  <input id="editDisplayName" placeholder="Update display name..." required>
+                  <button class="btn btn-outline" type="submit">UPDATE NAME</button>
+                </form>
+              </div>
+
+              <div class="panel">
+                <div class="eyebrow">ROLE CAPABILITIES</div>
+                <h3>Quick Operations</h3>
+                <p class="muted">Execute actions authorized for your role clearance.</p>
+                <div id="quickActionsList" class="quick-actions-stack"></div>
+              </div>
+            </div>
+
+            <div class="content-grid top-gap">
+              <div class="panel">
+                <div class="panel-title">
+                  <div>
+                    <div class="eyebrow">ACTIVE DIRECTIVES</div>
+                    <h3>Recent Bulletins</h3>
+                  </div>
+                  <button class="text-button" data-goto="bulletins" type="button">View all →</button>
+                </div>
+                <div id="overviewBulletins" class="item-list compact"></div>
+              </div>
+              <div class="panel">
+                <div class="panel-title">
+                  <div>
+                    <div class="eyebrow">RECENT AUDIT TRAIL</div>
+                    <h3>Latest Security Activity</h3>
+                  </div>
+                  <button class="text-button" data-goto="logs" type="button">Full logs →</button>
+                </div>
+                <div id="overviewLogs" class="item-list compact"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: GPS & PHOTO VERIFICATION ==================== -->
+          <section class="dash-panel" id="panel-verify">
+            <div class="privacy-banner">
+              <strong>Consent-First Telemetry:</strong> Cyber Deck 2.0 never runs hidden background tracking. GPS coordinates and verification photos are captured and transmitted only when you explicitly submit them.
+            </div>
+            <div class="content-grid">
+              <!-- OPTION A: LIVE ONE-TIME GPS CHECK-IN WITH INSTANT STREET MAP PREVIEW -->
+              <div class="panel">
+                <div class="eyebrow">OPTION A • LIVE GPS CHECK-IN</div>
+                <h3>Voluntary One-Time Location Check-In</h3>
+                <p class="muted">Capture your live high-accuracy GPS coordinates, inspect your exact street pin below, and submit it to your Team Admin and Super Admin.</p>
+
+                <label class="checkbox-row">
+                  <input type="checkbox" id="gpsConsentCheck">
+                  <span>I voluntarily consent to share my current GPS location once for verification.</span>
+                </label>
+
+                <div class="button-row top-gap">
+                  <button id="captureLocation" class="btn btn-primary" type="button">CAPTURE &amp; SUBMIT LIVE GPS</button>
+                </div>
+
+                <div id="employeeSelfMapBox" class="self-map-box hidden top-gap">
+                  <div id="employeeSelfMap" class="self-map-canvas"></div>
+                </div>
+
+                <pre id="locationOutput" class="output top-gap">No GPS location submitted yet. Check the consent box and click "Capture & Submit Live GPS".</pre>
+              </div>
+
+              <!-- OPTION B: PHOTO VERIFICATION ALTERNATIVE -->
+              <div class="panel">
+                <div class="eyebrow">OPTION B • ALTERNATIVE TO GPS</div>
+                <h3>Photo Evidence Verification</h3>
+                <p class="muted">Cannot share GPS? Capture a live camera photo or upload an image file and enter the date/time it was taken. Server upload timestamp is recorded separately.</p>
+
+                <form id="photoVerifyForm">
+                  <div class="button-row">
+                    <button id="startCamera" class="btn btn-outline btn-small" type="button">OPEN CAMERA</button>
+                    <button id="takeSnapshot" class="btn btn-outline btn-small" type="button" disabled>CAPTURE FRAME</button>
+                    <label class="btn btn-ghost btn-small file-btn">
+                      UPLOAD PHOTO FILE
+                      <input type="file" id="photoFileInput" accept="image/jpeg,image/png,image/webp" hidden>
+                    </label>
+                  </div>
+
+                  <video id="cameraVideo" autoplay playsinline class="camera hidden"></video>
+                  <canvas id="cameraCanvas" class="hidden"></canvas>
+                  <img id="facePreview" class="face-preview hidden" alt="Verification photo preview">
+                  <p id="cameraMessage" class="message"></p>
+
+                  <label>Claimed Photo Date &amp; Time (User-Entered)
+                    <input type="datetime-local" id="claimedPhotoTime" required>
+                  </label>
+                  <label>Location / Context Note (Optional)
+                    <input type="text" id="photoNote" placeholder="e.g., Remote desk check-in, Sector 4">
+                  </label>
+                  <div class="notice">
+                    <strong>Timestamp Integrity:</strong> Your entered capture time is stored as <em>User-Claimed Time</em>. Firebase automatically records the separate <em>Server Upload Timestamp</em>.
+                  </div>
+                  <button type="submit" id="submitPhotoEvidenceBtn" class="btn btn-primary full">SUBMIT PHOTO EVIDENCE</button>
+                </form>
+              </div>
+            </div>
+
+            <div class="panel top-gap">
+              <div class="eyebrow">MY VERIFICATION AUDIT</div>
+              <h3>My Submitted GPS &amp; Photo Records</h3>
+              <div id="myVerificationsList" class="item-list"></div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: VIDEO MESSAGES & LIVE WEBRTC CALLS ==================== -->
+          <section class="dash-panel" id="panel-comms">
+            <div class="content-grid">
+              <!-- RECORDED VIDEO MESSAGES -->
+              <div class="panel">
+                <div class="eyebrow">ASYNC VIDEO BRIEFINGS</div>
+                <h3>Recorded Video Messages</h3>
+                <p class="muted">Record a short video message using your camera and microphone, preview playback, and upload to your team channel.</p>
+
+                <video id="recLiveVideo" autoplay muted playsinline class="camera hidden"></video>
+                <video id="recPlaybackVideo" controls playsinline class="camera hidden"></video>
+
+                <div class="button-row top-gap">
+                  <button id="recPrepareBtn" class="btn btn-outline btn-small" type="button">1. ENABLE CAMERA &amp; MIC</button>
+                  <button id="recStartBtn" class="btn btn-primary btn-small" type="button" disabled>2. START RECORDING</button>
+                  <button id="recStopBtn" class="btn btn-outline btn-small" type="button" disabled>3. STOP</button>
+                </div>
+                <p id="recStatusMsg" class="message">Camera idle. Click "Enable Camera &amp; Mic" to begin.</p>
+
+                <form id="videoMsgForm" class="top-gap">
+                  <label>Video Subject / Title
+                    <input id="videoMsgTitle" placeholder="e.g., Shift Handover Video Check-in" required>
+                  </label>
+                  <button id="recSubmitBtn" class="btn btn-primary full" type="submit" disabled>UPLOAD VIDEO MESSAGE</button>
+                </form>
+
+                <div class="top-gap">
+                  <div class="eyebrow">TEAM VIDEO MESSAGES</div>
+                  <div id="videoMessagesList" class="item-list"></div>
+                </div>
+              </div>
+
+              <!-- LIVE PEER-TO-PEER WEBRTC VIDEO CALLS -->
+              <div class="panel">
+                <div class="eyebrow">PEER-TO-PEER WEBRTC</div>
+                <h3>Live Video Call</h3>
+                <p class="muted">Direct browser-to-browser WebRTC call using Firestore signalling. Live calls are <strong>not recorded</strong> unless both participants toggle mutual recording consent.</p>
+
+                <div class="notice">
+                  <strong>Privacy &amp; Network Architecture:</strong>
+                  <br>• <b>Zero Silent Recording:</b> Calls are live unrecorded streams. Both caller and callee must grant explicit consent before recording state activates.
+                  <br>• <b>TURN Server Requirement:</b> Public STUN works on standard/home NATs. Cross-network calls behind strict corporate symmetric firewalls require a TURN server in <code>firebase-config.js</code>.
+                </div>
+
+                <div class="call-controls-box top-gap">
+                  <label>Select Recipient
+                    <select id="callPeerSelect">
+                      <option value="">-- Select Team Member / Admin --</option>
+                    </select>
+                  </label>
+                  <div class="button-row">
+                    <button id="startCallBtn" class="btn btn-primary btn-small" type="button">INITIATE CALL</button>
+                    <button id="hangupCallBtn" class="btn btn-ghost btn-small" type="button" disabled>HANG UP</button>
+                  </div>
+                </div>
+
+                <div id="incomingCallBanner" class="incoming-banner hidden">
+                  <div>
+                    <strong>Incoming WebRTC Call</strong>
+                    <span id="incomingCallerText">From teammate...</span>
+                  </div>
+                  <div class="button-row">
+                    <button id="acceptBannerBtn" class="btn btn-primary btn-small" type="button">ACCEPT</button>
+                    <button id="declineBannerBtn" class="btn btn-outline btn-small" type="button">DECLINE</button>
+                  </div>
+                </div>
+
+                <div class="webrtc-stage top-gap">
+                  <div class="video-tile">
+                    <video id="localCallVideo" autoplay muted playsinline></video>
+                    <span class="video-label">LOCAL (YOU)</span>
+                  </div>
+                  <div class="video-tile">
+                    <video id="remoteCallVideo" autoplay playsinline></video>
+                    <span class="video-label" id="remoteCallLabel">REMOTE (WAITING)</span>
+                  </div>
+                </div>
+
+                <div class="button-row top-gap">
+                  <button id="toggleMicBtn" class="btn btn-outline btn-small" type="button" disabled>MUTE MIC</button>
+                  <button id="toggleCamBtn" class="btn btn-outline btn-small" type="button" disabled>CAMERA OFF</button>
+                </div>
+
+                <div class="consent-box top-gap">
+                  <label class="checkbox-row">
+                    <input type="checkbox" id="localRecConsent">
+                    <span>I consent to recording this live call (requires peer consent too).</span>
+                  </label>
+                  <div class="consent-status-line">
+                    <span>Local Consent: <b id="localConsentBadge">NO</b></span>
+                    <span>Peer Consent: <b id="peerConsentBadge">NO</b></span>
+                    <span>Status: <b id="callRecStateBadge">NOT RECORDED</b></span>
+                  </div>
+                </div>
+                <p id="callStatusMsg" class="message">Ready for peer-to-peer signalling.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: BULLETINS ==================== -->
+          <section class="dash-panel" id="panel-bulletins">
+            <div class="panel">
+              <div class="panel-title">
+                <div>
+                  <div class="eyebrow">COMMAND COMMUNICATIONS</div>
+                  <h3>Bulletins &amp; Announcements</h3>
+                </div>
+                <button id="addBulletinBtn" class="btn btn-primary admin-or-super hidden" type="button">+ PUBLISH BULLETIN</button>
+              </div>
+
+              <form id="bulletinForm" class="stacked-form hidden">
+                <div class="form-row-2">
+                  <label>Bulletin Title
+                    <input id="bulletinTitle" placeholder="e.g., Mandatory MFA Enforcement" required>
+                  </label>
+                  <label>Target Scope
+                    <select id="bulletinScopeSelect">
+                      <option value="team">My Assigned Team Only</option>
+                      <option value="company">Organisation-Wide (All Teams)</option>
+                    </select>
+                  </label>
+                </div>
+                <label>Message
+                  <textarea id="bulletinText" rows="3" placeholder="Enter directive details..." required></textarea>
+                </label>
+                <button class="btn btn-primary" type="submit">PUBLISH BULLETIN</button>
+              </form>
+
+              <div id="bulletinList" class="item-list"></div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: TASKS ==================== -->
+          <section class="dash-panel" id="panel-tasks">
+            <div class="panel">
+              <div class="panel-title">
+                <div>
+                  <div class="eyebrow">OPERATIONAL WORKFLOW</div>
+                  <h3>Task Management</h3>
+                </div>
+                <button id="addTaskBtn" class="btn btn-primary admin-or-super hidden" type="button">+ ASSIGN TASK</button>
+              </div>
+
+              <form id="taskForm" class="stacked-form hidden">
+                <div class="form-row-3">
+                  <label>Task Title
+                    <input id="taskTitle" placeholder="e.g., Verify endpoint firewall rules" required>
+                  </label>
+                  <label>Target Team
+                    <select id="taskTeamSelect"></select>
+                  </label>
+                  <label>Assign To
+                    <select id="taskAssigneeSelect">
+                      <option value="TEAM">Entire Selected Team</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="form-row-2">
+                  <label>Priority
+                    <select id="taskPriority">
+                      <option value="normal">Normal</option>
+                      <option value="high">High Priority</option>
+                      <option value="critical">Critical Security</option>
+                    </select>
+                  </label>
+                  <label>Due Date
+                    <input type="date" id="taskDueDate">
+                  </label>
+                </div>
+                <button class="btn btn-primary" type="submit">CREATE &amp; ASSIGN TASK</button>
+              </form>
+
+              <div class="filter-bar">
+                <input id="taskSearchInput" placeholder="Search tasks...">
+                <select id="taskStatusFilter">
+                  <option value="all">All Statuses</option>
+                  <option value="open">Open</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="done">Completed</option>
+                </select>
+              </div>
+
+              <div id="taskList" class="item-list"></div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: ADMIN — SINGLE-TEAM MANAGEMENT ==================== -->
+          <section class="dash-panel" id="panel-team-admin">
+            <div class="panel">
+              <div class="panel-title">
+                <div>
+                  <div class="eyebrow">SINGLE-TEAM GOVERNANCE</div>
+                  <h3 id="adminTeamHeader">Team Roster &amp; Member Approvals</h3>
+                  <p class="muted">Your administrative scope is strictly isolated to your single assigned team.</p>
+                </div>
+              </div>
+
+              <div class="filter-bar">
+                <input id="teamMemberSearch" placeholder="Search team members by name or Gmail...">
+                <select id="teamMemberStatusFilter">
+                  <option value="all">All Members</option>
+                  <option value="approved">Approved</option>
+                  <option value="pending">Pending Approval</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Employee</th>
+                      <th>Gmail / Email</th>
+                      <th>Role</th>
+                      <th>Approval</th>
+                      <th>Team Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="adminTeamTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel top-gap">
+              <div class="eyebrow">ONBOARDING POOL</div>
+              <h3>Unassigned Employees Available to Add to Your Team</h3>
+              <p class="muted">Newly registered employees awaiting team placement can be onboarded into your team.</p>
+              <div id="unassignedPoolList" class="item-list"></div>
+            </div>
+
+            <div class="panel top-gap">
+              <div class="eyebrow">EVIDENCE AUDIT QUEUE</div>
+              <h3>Team Photo &amp; Video Submissions</h3>
+              <p class="muted">Verify user-claimed capture timestamps against server upload timestamps before approving.</p>
+              <div id="adminEvidenceList" class="item-list"></div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: SUPER ADMIN — ORGANISATION CONTROL ==================== -->
+          <section class="dash-panel" id="panel-org-control">
+            <div class="content-grid">
+              <div class="panel">
+                <div class="eyebrow">DYNAMIC TEAM ARCHITECTURE</div>
+                <h3>Create &amp; Manage Teams</h3>
+                <p class="muted">Create new operational teams dynamically or remove empty teams.</p>
+                <form id="createTeamForm" class="stacked-form">
+                  <div class="form-row-2">
+                    <label>Team Name
+                      <input id="newTeamName" placeholder="e.g., Epsilon" required>
+                    </label>
+                    <label>Division / Sector
+                      <input id="newTeamSector" placeholder="e.g., Threat Hunting" required>
+                    </label>
+                  </div>
+                  <button class="btn btn-primary" type="submit">+ CREATE TEAM</button>
+                </form>
+
+                <div id="superTeamsGrid" class="team-cards-grid top-gap"></div>
+              </div>
+
+              <div class="panel">
+                <div class="eyebrow">ADMIN PROVISIONING (1 ADMIN = 1 TEAM)</div>
+                <h3>Promote &amp; Assign Team Admins</h3>
+                <p class="muted">Promote an approved employee to Admin or reassign an Admin between teams.</p>
+
+                <form id="assignAdminForm" class="stacked-form">
+                  <label>Select Approved User
+                    <select id="adminCandidateSelect" required></select>
+                  </label>
+                  <label>Target Team (1 Admin per Team)
+                    <select id="adminTargetTeamSelect" required></select>
+                  </label>
+                  <button class="btn btn-primary full" type="submit">ASSIGN AS TEAM ADMIN</button>
+                </form>
+
+                <div class="top-gap">
+                  <div class="eyebrow">ACTIVE TEAM ADMINS</div>
+                  <div id="activeAdminsList" class="item-list compact"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel top-gap">
+              <div class="panel-title">
+                <div>
+                  <div class="eyebrow">ORGANISATION DIRECTORY</div>
+                  <h3>All Personnel &amp; Team Assignments</h3>
+                </div>
+              </div>
+
+              <div class="filter-bar">
+                <input id="orgEmpSearch" placeholder="Search by name, Gmail, or role...">
+                <select id="orgTeamFilter">
+                  <option value="all">All Teams</option>
+                </select>
+                <select id="orgRoleFilter">
+                  <option value="all">All Roles</option>
+                  <option value="employee">Employees</option>
+                  <option value="admin">Admins</option>
+                  <option value="superadmin">Super Admins</option>
+                </select>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Gmail / Email</th>
+                      <th>Role</th>
+                      <th>Assigned Team</th>
+                      <th>Approval</th>
+                      <th>Organisation Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody id="orgEmployeesTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: REAL STREET & GOOGLE MAPS GPS OVERSIGHT ==================== -->
+          <section class="dash-panel" id="panel-locations">
+            <div class="panel">
+              <div class="panel-title">
+                <div>
+                  <div class="eyebrow" id="mapScopeEyebrow">TEAM STREET MAP OVERSIGHT</div>
+                  <h3>Live Voluntary GPS Check-Ins (Street &amp; Google Maps)</h3>
+                  <p class="muted" id="mapScopeDesc">Displays real street-level pins for voluntary check-ins. Switch between Dark Tactical Street View, Standard Street Map, or Satellite/Google Maps.</p>
+                </div>
+              </div>
+
+              <div class="filter-bar">
+                <select id="mapTeamFilter" class="super-only hidden">
+                  <option value="all">All Teams (Organisation-Wide)</option>
+                </select>
+                <input id="mapEmployeeSearch" placeholder="Filter pins by employee name or Gmail...">
+                <select id="mapLayerSelect" aria-label="Map Tile Style">
+                  <option value="street">Street Map (Detailed Roads &amp; Labels)</option>
+                  <option value="dark">Dark Command Street Map</option>
+                  <option value="satellite">Satellite Imagery</option>
+                </select>
+                <button id="recenterMapBtn" class="btn btn-outline btn-small" type="button">FIT ALL PINS</button>
+              </div>
+
+              <div id="mapContainer" class="map-canvas-box">
+                <div id="streetMapCanvas" class="google-map-frame"></div>
+                <div id="googleMapCanvas" class="google-map-frame hidden"></div>
+              </div>
+              <p id="mapProviderNote" class="message top-gap"></p>
+
+              <div class="top-gap">
+                <div class="eyebrow">VOLUNTARY CHECK-IN TELEMETRY RECORDS</div>
+                <div id="locationList" class="item-list"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== PANEL: SIEM SECURITY LOGS ==================== -->
+          <section class="dash-panel" id="panel-logs">
+            <div class="panel">
+              <div class="panel-title">
+                <div>
+                  <div class="eyebrow">SIEM-STYLE AUDIT LOGS</div>
+                  <h3>Security &amp; Activity Trail</h3>
+                </div>
+                <button id="exportLogs" class="btn btn-outline" type="button">EXPORT CSV REPORT</button>
+              </div>
+
+              <div class="filter-bar">
+                <input id="logSearchInput" placeholder="Search logs by actor, event, or details...">
+                <select id="logCategoryFilter">
+                  <option value="all">All Categories</option>
+                  <option value="Authentication">Authentication</option>
+                  <option value="Access Control">Access Control</option>
+                  <option value="Team Management">Team Management</option>
+                  <option value="Location Verification">Location Verification</option>
+                  <option value="Evidence Upload">Evidence Upload</option>
+                  <option value="Communications">Communications</option>
+                  <option value="Task">Task</option>
+                  <option value="Bulletin">Bulletin</option>
+                </select>
+                <select id="logTeamFilter" class="super-only hidden">
+                  <option value="all">All Teams</option>
+                </select>
+              </div>
+
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Timestamp</th>
+                      <th>Category</th>
+                      <th>Actor &amp; Role</th>
+                      <th>Team</th>
+                      <th>Details</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="logTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    CYBER DECK 2.0 PRO <span>•</span> Enterprise Workforce Security &amp; Access Governance <span>•</span> Secure. Verify. Control.
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
