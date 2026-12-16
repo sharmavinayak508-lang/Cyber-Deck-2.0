@@ -22,8 +22,6 @@ service firebase.storage {
       return isApproved() && empDoc().role == "admin" && empDoc().teamId == teamId;
     }
 
-    // Photo verification evidence:
-    // Path: verifications/{teamId}/{uid}/{fileName}
     match /verifications/{teamId}/{uid}/{fileName} {
       allow read: if isApproved() && (
         request.auth.uid == uid
@@ -38,8 +36,6 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
     }
 
-    // Recorded video messages:
-    // Path: videoMessages/{teamId}/{uid}/{fileName}
     match /videoMessages/{teamId}/{uid}/{fileName} {
       allow read: if isApproved() && (
         request.auth.uid == uid
@@ -54,7 +50,6 @@ service firebase.storage {
         && request.resource.contentType.matches('video/(webm|mp4|quicktime)');
     }
 
-    // Deny all other paths by default
     match /{allPaths=**} {
       allow read, write: if false;
     }
