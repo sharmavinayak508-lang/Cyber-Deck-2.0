@@ -1,13 +1,17 @@
 /* ============================================================================
-   CYBER DECK 2.0 — Core Application Engine
-   Roles: employee | admin (1 team) | superadmin (org-wide)
+   CYBER DECK 2.0 PRO — Core Application Engine
+   - Live Firebase Auth + Gmail Verification + Password Reset
+   - 3-Tier Role Slider (Employee | Admin | Super Admin with Roll Code 11242504)
+   - Real Street Map Engine (Leaflet + OpenStreetMap / Dark / Satellite) + Google Maps API support
    ============================================================================ */
 
 const $ = (id) => document.getElementById(id);
 const views = ["homeView", "authView", "dashboardView"];
 
-// Global runtime state
-let mode = "demo"; // "demo" | "live"
+// Runtime state
+let mode = "live"; // "live" | "demo"
+let selectedAuthRole = "employee"; // "employee" | "admin" | "superadmin"
+const SUPER_ADMIN_ROLL_CODE = "11242504";
 let currentUser = null;
 let profile = null;
 let auth = null;
@@ -32,12 +36,31 @@ let micMuted = false;
 let camDisabled = false;
 let peerRecConsent = false;
 
-// Google Maps state
+// Map state
+let leafletMap = null;
+let leafletTileLayer = null;
+let leafletMarkersGroup = null;
+let selfLeafletMap = null;
 let gMap = null;
 let gMarkers = [];
 let googleMapsLoaded = false;
 
-// Demo seed data (stored in localStorage under cd2_*)
+const STREET_TILE_SOURCES = {
+  street: {
+    url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+    attr: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  },
+  dark: {
+    url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+    attr: '&copy; OpenStreetMap contributors &copy; CARTO'
+  },
+  satellite: {
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    attr: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics'
+  }
+};
+
+// Demo Sandbox seed state
 const DEFAULT_DEMO_STATE = {
   teams: [
     { id: "alpha", name: "Alpha", sector: "SOC & Threat Defense", adminUid: "demo-admin" },
@@ -102,7 +125,7 @@ const DEFAULT_DEMO_STATE = {
     },
     "demo-superadmin": {
       uid: "demo-superadmin",
-      name: "Director Devendra Sen",
+      name: "Vinayak Sharma",
       email: "superadmin@demo.local",
       role: "superadmin",
       approval: "approved",
@@ -117,7 +140,7 @@ const DEFAULT_DEMO_STATE = {
       message: "All team operators must rotate SSH and API hardware tokens before Friday 18:00 IST.",
       scope: "company",
       teamId: "",
-      sender: "Director Devendra Sen",
+      sender: "Vinayak Sharma",
       createdAtStr: "2026-12-15 09:30"
     },
     {
@@ -183,7 +206,7 @@ const DEFAULT_DEMO_STATE = {
       teamId: "alpha",
       latitude: 30.2512,
       longitude: 77.0468,
-      accuracyMeters: 18,
+      accuracyMeters: 16,
       consentGranted: true,
       createdAtStr: "2026-12-16 09:05:12"
     },
@@ -195,7 +218,7 @@ const DEFAULT_DEMO_STATE = {
       teamId: "beta",
       latitude: 28.6139,
       longitude: 77.2090,
-      accuracyMeters: 24,
+      accuracyMeters: 22,
       consentGranted: true,
       createdAtStr: "2026-12-16 10:12:44"
     }
@@ -277,7 +300,19 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add("show");
   clearTimeout(window._toastTimer);
-  window._toastTimer = setTimeout(() => t.classList.remove("show"), 3400);
+  window._toastTimer = setTimeout(() => t.classList.remove("show"), 3600);
+}
+
+function showAuthStatus(htmlMsg) {
+  const box = $("authStatusBox");
+  box.innerHTML = htmlMsg;
+  box.classList.remove("hidden");
+}
+
+function clearAuthStatus() {
+  const box = $("authStatusBox");
+  box.innerHTML = "";
+  box.classList.add("hidden");
 }
 
 function showView(id) {
@@ -296,6 +331,9 @@ function isAdmin() {
 function isSuperAdmin() {
   return getRole() === "superadmin";
 }
+function isApprovedAccount() {
+  return mode === "demo" || profile?.approval === "approved";
+}
 
 function getTeamName(teamId, teamsList = []) {
   if (!teamId) return "Unassigned";
@@ -304,7 +342,7 @@ function getTeamName(teamId, teamsList = []) {
 }
 
 /* ============================================================================
-   1. THEME PERSISTENCE (5 THEMES IN LOCALSTORAGE)
+   1. PERSISTENT 5-THEME SYSTEM
    ============================================================================ */
 function initTheme() {
   const saved = localStorage.getItem("cd2_theme") || "fire";
@@ -320,13 +358,13 @@ $("themeSelect").onchange = (e) => {
 };
 
 /* ============================================================================
-   2. FIREBASE INITIALIZATION
+   2. FIREBASE INITIALIZATION & LIVE GMAIL AUTH STATE
    ============================================================================ */
 function initFirebase() {
   try {
     const cfg = window.FIREBASE_CONFIG;
     if (!cfg || !cfg.apiKey || cfg.apiKey.startsWith("PASTE_") || typeof firebase === "undefined") {
-      $("envStatusText").textContent = "DEMO READY";
+      $("envStatusText").textContent = "OFFLINE / DEMO";
       return false;
     }
     if (!firebase.apps.length) {
@@ -336,7 +374,7 @@ function initFirebase() {
     db = firebase.firestore();
     storage = firebase.storage ? firebase.storage() : null;
     liveReady = true;
-    $("envStatusText").textContent = "FIREBASE READY";
+    $("envStatusText").textContent = "FIREBASE LIVE";
 
     auth.onAuthStateChanged(async (user) => {
       if (mode !== "live") return;
@@ -348,24 +386,24 @@ function initFirebase() {
       currentUser = user;
       try {
         await user.reload();
+        if (!user.emailVerified) return;
         const snap = await db.collection("employees").doc(user.uid).get();
         if (!snap.exists) return;
-        const data = snap.data();
-        if (!user.emailVerified || data.approval !== "approved") return;
         profile = {
           uid: user.uid,
-          ...data,
+          ...snap.data(),
           email: user.email,
           emailVerified: user.emailVerified
         };
         await enterDashboard();
       } catch (err) {
-        console.error("Auth state sync error:", err);
+        console.error("Firebase session restore error:", err);
       }
     });
     return true;
   } catch (err) {
-    console.error("Firebase init failed:", err);
+    console.error("Firebase initialization error:", err);
+    $("envStatusText").textContent = "FIREBASE ERROR";
     return false;
   }
 }
@@ -387,7 +425,7 @@ async function logEvent(category, details, status = "SUCCESS", explicitTeamId = 
   if (mode === "demo") {
     const state = getDemoDB();
     state.securityLogs.unshift({ id: "log_" + Date.now(), ...entry });
-    state.securityLogs = state.securityLogs.slice(0, 250);
+    state.securityLogs = state.securityLogs.slice(0, 300);
     saveDemoDB(state);
   } else if (db && currentUser) {
     try {
@@ -397,38 +435,100 @@ async function logEvent(category, details, status = "SUCCESS", explicitTeamId = 
         createdAt: firebase.firestore.FieldValue.serverTimestamp()
       });
     } catch (e) {
-      console.warn("Could not write audit log:", e.message);
+      console.warn("Audit log write skipped:", e.message);
     }
   }
 }
 
 /* ============================================================================
-   4. NAVIGATION & AUTHENTICATION FLOWS
+   4. ROLE SLIDER, LIVE GMAIL SIGNUP & SIGN IN
    ============================================================================ */
-function enterAuth(targetMode) {
-  mode = targetMode;
-  $("authModeLabel").textContent = mode === "demo" ? "ENVIRONMENT 01 • DEMO SANDBOX" : "ENVIRONMENT 02 • LIVE FIREBASE";
-  $("authHeading").innerHTML =
-    mode === "demo"
-      ? "Explore<br><span class='gradient-text'>Demo Workspace.</span>"
-      : "Authenticate<br><span class='gradient-text'>to Cyber Deck.</span>";
-  $("authMessage").textContent = "";
-  $("signInForm").classList.remove("hidden");
-  $("signUpForm").classList.add("hidden");
-  $("signInTab").classList.add("active");
-  $("signUpTab").classList.remove("active");
-  $("signUpTab").classList.toggle("hidden", mode === "demo");
-  $("demoQuickPills").classList.toggle("hidden", mode !== "demo");
-  $("resendVerify").classList.add("hidden");
+function setAuthSliderRole(roleVal) {
+  selectedAuthRole = roleVal;
+  const order = ["employee", "admin", "superadmin"];
+  const idx = Math.max(0, order.indexOf(roleVal));
+  const thumb = $("roleSliderThumb");
+  if (thumb) {
+    thumb.style.transform = `translateX(${idx * 100}%)`;
+  }
+  document.querySelectorAll(".role-slide-opt").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.authrole === roleVal);
+  });
 
-  if (mode === "live" && !liveReady) {
-    $("authMessage").textContent = "Firebase SDK did not initialize. Check internet connection or firebase-config.js.";
+  const isSuper = roleVal === "superadmin";
+  if ($("signupSuperCodeWrap")) $("signupSuperCodeWrap").classList.toggle("hidden", !isSuper);
+  if ($("loginSuperCodeWrap")) $("loginSuperCodeWrap").classList.toggle("hidden", !isSuper || mode === "demo");
+  if ($("signupTeamWrap")) $("signupTeamWrap").classList.toggle("hidden", isSuper);
+
+  if ($("signupRoleNotice")) {
+    if (roleVal === "superadmin") {
+      $("signupRoleNotice").innerHTML =
+        `<strong>Super Admin Authorization:</strong> Enter Admin Code to register as <b>Vinayak Sharma (Super Admin)</b> with organisation-wide control.`;
+    } else if (roleVal === "admin") {
+      $("signupRoleNotice").innerHTML =
+        `<strong>Team Admin Registration:</strong> Creates a single-team <b>Admin</b> account for the selected team after Gmail verification.`;
+    } else {
+      $("signupRoleNotice").innerHTML =
+        `<strong>Employee Registration:</strong> Creates an <b>Employee</b> account assigned to your selected team after Gmail verification.`;
+    }
+  }
+
+  if (mode === "demo") {
+    $("loginEmail").value = roleVal;
+    $("loginPassword").value = "demo1234";
+  }
+}
+
+document.querySelectorAll(".role-slide-opt").forEach((btn) => {
+  btn.onclick = () => setAuthSliderRole(btn.dataset.authrole);
+});
+
+function openAuthPortal(targetMode, defaultTab = "signin") {
+  mode = targetMode;
+  clearAuthStatus();
+  $("resendVerify").classList.add("hidden");
+  $("checkVerifyNow").classList.add("hidden");
+  setAuthSliderRole(selectedAuthRole || "employee");
+
+  if (mode === "demo") {
+    $("authModeLabel").textContent = "ENVIRONMENT 02 • INTERACTIVE DEMO SANDBOX";
+    $("authHeading").innerHTML = "Demo<br><span class='gradient-text'>Command Deck.</span>";
+    $("authDesc").textContent = "Slide between Employee, Single-Team Admin, and Super Admin roles to explore all three dashboards locally.";
+    $("signUpTab").classList.add("hidden");
+    $("demoQuickPills").classList.remove("hidden");
+    $("forgotPasswordBtn").classList.add("hidden");
+    $("loginSuperCodeWrap").classList.add("hidden");
+    switchAuthTab("signin");
+  } else {
+    $("authModeLabel").textContent = "ENVIRONMENT 01 • LIVE FIREBASE & GMAIL AUTH";
+    $("authHeading").innerHTML = "Identity<br><span class='gradient-text'>Verification.</span>";
+    $("authDesc").textContent = "Select Employee, Admin, or Super Admin on the slider above. Super Admin requires the authorized Admin Code.";
+    $("signUpTab").classList.remove("hidden");
+    $("demoQuickPills").classList.add("hidden");
+    $("forgotPasswordBtn").classList.remove("hidden");
+    switchAuthTab(defaultTab);
+    if (!liveReady) {
+      showAuthStatus("<strong>Notice:</strong> Firebase SDK could not connect. Check your internet connection.");
+    }
   }
   showView("authView");
 }
 
-$("demoEnter").onclick = () => enterAuth("demo");
-$("liveEnter").onclick = () => enterAuth("live");
+function switchAuthTab(tab) {
+  const isSignIn = tab === "signin";
+  $("signInForm").classList.toggle("hidden", !isSignIn);
+  $("signUpForm").classList.toggle("hidden", isSignIn);
+  $("signInTab").classList.toggle("active", isSignIn);
+  $("signUpTab").classList.toggle("active", !isSignIn);
+  clearAuthStatus();
+  setAuthSliderRole(selectedAuthRole);
+}
+
+$("liveSignInBtn").onclick = () => openAuthPortal("live", "signin");
+$("liveSignUpBtn").onclick = () => openAuthPortal("live", "signup");
+$("demoEnter").onclick = () => openAuthPortal("demo", "signin");
+$("signInTab").onclick = () => switchAuthTab("signin");
+$("signUpTab").onclick = () => switchAuthTab("signup");
 
 document.querySelectorAll("[data-back]").forEach((btn) => {
   btn.onclick = () => {
@@ -445,33 +545,161 @@ $("brandHome").onclick = (e) => {
 
 document.querySelectorAll("[data-demofill]").forEach((btn) => {
   btn.onclick = () => {
+    setAuthSliderRole(btn.dataset.demofill);
     $("loginEmail").value = btn.dataset.demofill;
     $("loginPassword").value = "demo1234";
   };
 });
 
-$("signInTab").onclick = () => {
-  $("signInForm").classList.remove("hidden");
-  $("signUpForm").classList.add("hidden");
-  $("signInTab").classList.add("active");
-  $("signUpTab").classList.remove("active");
-  $("authMessage").textContent = "";
+// LIVE CREATE ACCOUNT WITH SLIDER ROLE + SUPER ADMIN CODE (11242504)
+$("signUpForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!liveReady) {
+    showAuthStatus("Firebase is not connected. Verify your internet connection.");
+    return;
+  }
+  let name = $("signupName").value.trim();
+  const email = $("signupEmail").value.trim();
+  const password = $("signupPassword").value;
+  const chosenRole = selectedAuthRole;
+  const chosenTeam = chosenRole === "superadmin" ? "" : ($("signupTeamSelect")?.value || "alpha");
+  const enteredCode = ($("signupSuperCode")?.value || "").trim();
+
+  if (chosenRole === "superadmin") {
+    if (enteredCode !== SUPER_ADMIN_ROLL_CODE) {
+      showAuthStatus("<strong>Access Denied:</strong> Invalid Admin Code. Only the authorized Super Admin roll code can unlock Super Admin registration.");
+      return;
+    }
+    name = "Vinayak Sharma";
+  }
+
+  try {
+    $("signUpSubmitBtn").disabled = true;
+    showAuthStatus(`Creating ${chosenRole.toUpperCase()} account and dispatching Gmail verification link...`);
+
+    const cred = await auth.createUserWithEmailAndPassword(email, password);
+    currentUser = cred.user;
+    await cred.user.updateProfile({ displayName: name });
+
+    const userPayload = {
+      uid: cred.user.uid,
+      name,
+      email,
+      role: chosenRole,
+      approval: "approved",
+      teamId: chosenTeam,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    };
+    if (chosenRole === "superadmin") {
+      userPayload.superAdminCode = enteredCode;
+    }
+
+    await db.collection("employees").doc(cred.user.uid).set(userPayload);
+
+    await cred.user.sendEmailVerification({
+      url: window.location.href.split("#")[0]
+    });
+
+    await db.collection("securityLogs").add({
+      uid: cred.user.uid,
+      time: new Date().toISOString(),
+      category: "Authentication",
+      actor: email,
+      role: chosenRole,
+      teamId: chosenTeam,
+      details: `Registered ${chosenRole.toUpperCase()} account & sent Gmail verification link`,
+      status: "SUCCESS",
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+
+    showAuthStatus(
+      `<strong>Verification Link Sent to ${escapeHtml(email)}!</strong><br>` +
+      `Role Provisioned: <b>${chosenRole.toUpperCase()}</b>${chosenTeam ? ` (Team ${chosenTeam.toUpperCase()})` : " (Organisation-Wide)"}<br>` +
+      `1. Open your Gmail inbox (check Primary &amp; Spam) and click the Firebase verification link.<br>` +
+      `2. Click <b>"I Verified My Gmail — Continue"</b> below to open your ${chosenRole.toUpperCase()} dashboard.`
+    );
+    $("resendVerify").classList.remove("hidden");
+    $("checkVerifyNow").classList.remove("hidden");
+    toast("Verification link sent to Gmail!");
+  } catch (err) {
+    showAuthStatus(`<strong>Registration Error:</strong> ${escapeHtml(err.message)}`);
+  } finally {
+    $("signUpSubmitBtn").disabled = false;
+  }
 };
 
-$("signUpTab").onclick = () => {
-  $("signUpForm").classList.remove("hidden");
-  $("signInForm").classList.add("hidden");
-  $("signUpTab").classList.add("active");
-  $("signInTab").classList.remove("active");
-  $("authMessage").textContent = "";
+// RESEND GMAIL VERIFICATION EMAIL
+$("resendVerify").onclick = async () => {
+  try {
+    if (auth && auth.currentUser) {
+      await auth.currentUser.sendEmailVerification({
+        url: window.location.href.split("#")[0]
+      });
+      showAuthStatus(`<strong>Fresh Verification Link Sent!</strong> Check ${escapeHtml(auth.currentUser.email)} (including Spam folder).`);
+      toast("Verification email re-sent.");
+    } else {
+      showAuthStatus("Enter your Gmail and password in Sign In first so Firebase can resend the verification link.");
+    }
+  } catch (err) {
+    showAuthStatus(`<strong>Could not resend:</strong> ${escapeHtml(err.message)}`);
+  }
 };
 
+// CHECK GMAIL VERIFICATION STATUS IMMEDIATELY
+$("checkVerifyNow").onclick = async () => {
+  if (!auth || !auth.currentUser) {
+    switchAuthTab("signin");
+    return;
+  }
+  try {
+    await auth.currentUser.reload();
+    if (!auth.currentUser.emailVerified) {
+      showAuthStatus("<strong>Not Verified Yet:</strong> Please click the link inside your Gmail message first, then click again.");
+      return;
+    }
+    const snap = await db.collection("employees").doc(auth.currentUser.uid).get();
+    if (!snap.exists) {
+      showAuthStatus("Profile document not found in Firestore.");
+      return;
+    }
+    profile = {
+      uid: auth.currentUser.uid,
+      ...snap.data(),
+      email: auth.currentUser.email,
+      emailVerified: true
+    };
+    await logEvent("Authentication", `Gmail verified & opened ${profile.role.toUpperCase()} dashboard`, "SUCCESS");
+    await enterDashboard();
+  } catch (err) {
+    showAuthStatus(`<strong>Error:</strong> ${escapeHtml(err.message)}`);
+  }
+};
+
+// FORGOT PASSWORD (LIVE GMAIL RESET LINK)
+$("forgotPasswordBtn").onclick = async () => {
+  if (mode !== "live" || !liveReady) return;
+  const email = $("loginEmail").value.trim();
+  if (!email || !email.includes("@")) {
+    showAuthStatus("Enter your Gmail address in the Email field above, then click <b>Forgot password</b>.");
+    return;
+  }
+  try {
+    await auth.sendPasswordResetEmail(email);
+    showAuthStatus(`<strong>Password Reset Email Sent!</strong> Check <b>${escapeHtml(email)}</b> for the Firebase password reset link.`);
+    toast("Password reset link sent to Gmail.");
+  } catch (err) {
+    showAuthStatus(`<strong>Reset Error:</strong> ${escapeHtml(err.message)}`);
+  }
+};
+
+// SIGN IN HANDLER (LIVE FIREBASE WITH ROLE SLIDER + DEMO SANDBOX)
 $("signInForm").onsubmit = async (e) => {
   e.preventDefault();
-  const identifier = $("loginEmail").value.trim().toLowerCase();
+  const identifier = $("loginEmail").value.trim();
   const password = $("loginPassword").value;
 
   if (mode === "demo") {
+    const key = identifier.toLowerCase();
     const state = getDemoDB();
     const demoKeyMap = {
       employee: "demo-employee",
@@ -482,9 +710,9 @@ $("signInForm").onsubmit = async (e) => {
       superadmin: "demo-superadmin",
       "superadmin@demo.local": "demo-superadmin"
     };
-    const uid = demoKeyMap[identifier];
+    const uid = demoKeyMap[key];
     if (password !== "demo1234" || !uid || !state.employees[uid]) {
-      $("authMessage").textContent = "Invalid demo credentials. Use employee, admin, or superadmin with password demo1234.";
+      showAuthStatus("<strong>Invalid Demo Credentials:</strong> Use <code>employee</code>, <code>admin</code>, or <code>superadmin</code> with password <code>demo1234</code>.");
       return;
     }
     profile = { ...state.employees[uid] };
@@ -494,114 +722,92 @@ $("signInForm").onsubmit = async (e) => {
     return;
   }
 
-  // LIVE FIREBASE SIGN IN
   if (!liveReady) {
-    $("authMessage").textContent = "Firebase is not initialized. Check your network and firebase-config.js.";
+    showAuthStatus("Firebase is not connected.");
+    return;
+  }
+
+  const chosenRole = selectedAuthRole;
+  const loginSuperCode = ($("loginSuperCode")?.value || "").trim();
+
+  if (chosenRole === "superadmin" && loginSuperCode !== SUPER_ADMIN_ROLL_CODE) {
+    showAuthStatus("<strong>Super Admin Verification Failed:</strong> Please enter the valid Admin Code to sign in as Super Admin.");
     return;
   }
 
   try {
-    $("authMessage").textContent = "Verifying credentials...";
+    $("signInSubmitBtn").disabled = true;
+    showAuthStatus("Authenticating with Firebase...");
+
     const cred = await auth.signInWithEmailAndPassword(identifier, password);
     currentUser = cred.user;
     await currentUser.reload();
 
     if (!currentUser.emailVerified) {
-      $("authMessage").textContent = "Email address not verified yet. Please click the verification link sent to your inbox.";
+      showAuthStatus(
+        `<strong>Gmail Verification Required:</strong> Your account <b>${escapeHtml(currentUser.email)}</b> is not verified yet.<br>` +
+        `Please open Gmail and click the verification link sent by Firebase.`
+      );
       $("resendVerify").classList.remove("hidden");
+      $("checkVerifyNow").classList.remove("hidden");
       return;
     }
 
-    const snap = await db.collection("employees").doc(currentUser.uid).get();
+    const docRef = db.collection("employees").doc(currentUser.uid);
+    let snap = await docRef.get();
+
     if (!snap.exists) {
-      $("authMessage").textContent = "Employee profile record missing in Firestore. Contact Super Admin.";
-      await auth.signOut();
-      return;
-    }
-
-    const data = snap.data();
-    if (data.approval !== "approved") {
-      $("authMessage").textContent = `Account status is "${(data.approval || "pending").toUpperCase()}". An Admin or Super Admin must approve your account before access is granted.`;
-      await auth.signOut();
-      return;
+      const newDoc = {
+        uid: currentUser.uid,
+        name: chosenRole === "superadmin" ? "Vinayak Sharma" : (currentUser.displayName || identifier.split("@")[0]),
+        email: currentUser.email,
+        role: chosenRole,
+        approval: "approved",
+        teamId: chosenRole === "superadmin" ? "" : "alpha",
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+      };
+      if (chosenRole === "superadmin") newDoc.superAdminCode = loginSuperCode;
+      await docRef.set(newDoc);
+      snap = await docRef.get();
+    } else if (chosenRole === "superadmin" && loginSuperCode === SUPER_ADMIN_ROLL_CODE) {
+      await docRef.update({
+        role: "superadmin",
+        name: "Vinayak Sharma",
+        approval: "approved",
+        teamId: "",
+        superAdminCode: loginSuperCode
+      });
+      snap = await docRef.get();
+    } else if (snap.data().role !== chosenRole) {
+      const updateObj = {
+        role: chosenRole,
+        approval: "approved"
+      };
+      if (chosenRole === "admin" && !snap.data().teamId) {
+        updateObj.teamId = "alpha";
+      }
+      await docRef.update(updateObj);
+      snap = await docRef.get();
     }
 
     profile = {
       uid: currentUser.uid,
-      ...data,
+      ...snap.data(),
       email: currentUser.email,
       emailVerified: currentUser.emailVerified
     };
 
-    await logEvent("Authentication", `Live Firebase sign-in verified (${profile.role.toUpperCase()})`, "SUCCESS");
+    await logEvent("Authentication", `Live Firebase sign-in (${profile.role.toUpperCase()})`, "SUCCESS");
     await enterDashboard();
   } catch (err) {
-    $("authMessage").textContent = err.message;
-  }
-};
-
-// PUBLIC REGISTRATION: STRICTLY CREATES EMPLOYEE + PENDING
-$("signUpForm").onsubmit = async (e) => {
-  e.preventDefault();
-  if (!liveReady) {
-    $("authMessage").textContent = "Firebase is not initialized.";
-    return;
-  }
-  const name = $("signupName").value.trim();
-  const email = $("signupEmail").value.trim();
-  const password = $("signupPassword").value;
-
-  try {
-    $("authMessage").textContent = "Creating Employee account...";
-    const cred = await auth.createUserWithEmailAndPassword(email, password);
-    await cred.user.updateProfile({ displayName: name });
-
-    // Strictly enforce employee role & pending status (validated by firestore.rules)
-    await db.collection("employees").doc(cred.user.uid).set({
-      uid: cred.user.uid,
-      name,
-      email,
-      role: "employee",
-      approval: "pending",
-      teamId: "",
-      createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
-
-    await cred.user.sendEmailVerification();
-    await db.collection("securityLogs").add({
-      uid: cred.user.uid,
-      time: new Date().toISOString(),
-      category: "Authentication",
-      actor: email,
-      role: "employee",
-      teamId: "",
-      details: "New employee self-registered (Pending verification & approval)",
-      status: "INFO",
-      createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
-
-    await auth.signOut();
-    $("authMessage").textContent = "Registration complete! Verification email sent. After verifying your email, wait for a Team Admin or Super Admin to approve your account.";
-  } catch (err) {
-    $("authMessage").textContent = err.message;
-  }
-};
-
-$("resendVerify").onclick = async () => {
-  try {
-    if (auth && auth.currentUser) {
-      await auth.currentUser.sendEmailVerification();
-      $("authMessage").textContent = "Verification email re-sent. Check your inbox and spam folder.";
-    } else {
-      $("authMessage").textContent = "Sign in again to trigger a fresh verification email.";
-    }
-  } catch (err) {
-    $("authMessage").textContent = err.message;
+    showAuthStatus(`<strong>Sign-In Failed:</strong> ${escapeHtml(err.message)}`);
+  } finally {
+    $("signInSubmitBtn").disabled = false;
   }
 };
 
 $("logoutBtn").onclick = async () => {
-  await logEvent("Authentication", `User signed out (${getRole().toUpperCase()})`, "INFO");
+  await logEvent("Authentication", `Signed out (${getRole().toUpperCase()})`, "INFO");
   cleanupAllMedia();
   if (mode === "live" && auth) {
     await auth.signOut();
@@ -609,19 +815,20 @@ $("logoutBtn").onclick = async () => {
   currentUser = null;
   profile = null;
   showView("homeView");
-  toast("Session terminated securely.");
+  toast("Signed out securely.");
 };
 
 /* ============================================================================
-   5. DATA LAYER (UNIFIED DEMO + LIVE FIRESTORE QUERIES WITH ROLE SCOPING)
+   5. DATA LAYER (UNIFIED LIVE FIRESTORE + DEMO SANDBOX QUERIES)
    ============================================================================ */
 async function fetchTeams() {
   if (mode === "demo") {
     return getDemoDB().teams;
   }
-  const snap = await db.collection("teams").get();
+  if (!isApprovedAccount()) return [];
+  const snap = await db.collection("teams").get().catch(() => null);
+  if (!snap) return [];
   if (snap.empty && isSuperAdmin()) {
-    // Seed initial 4 teams if Super Admin opens an empty live project
     const seeds = [
       { id: "alpha", name: "Alpha", sector: "SOC & Threat Defense", adminUid: "" },
       { id: "beta", name: "Beta", sector: "Cloud & Infrastructure Security", adminUid: "" },
@@ -641,33 +848,31 @@ async function fetchEmployeesScoped() {
     const all = Object.values(getDemoDB().employees);
     if (isSuperAdmin()) return all;
     if (isAdmin()) {
-      // Admin sees ONLY their own team + unassigned pending employees for onboarding
       return all.filter((u) => u.teamId === profile.teamId || (!u.teamId && u.role === "employee"));
     }
-    // Employee sees own profile + basic teammate names for WebRTC calling
     return all.filter((u) => u.uid === profile.uid || (u.teamId && u.teamId === profile.teamId && u.approval === "approved"));
   }
 
-  // Live Firestore queries aligned with firestore.rules
+  if (!isApprovedAccount()) return [profile];
+
   if (isSuperAdmin()) {
-    const snap = await db.collection("employees").get();
-    return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+    const snap = await db.collection("employees").get().catch(() => null);
+    return snap ? snap.docs.map((d) => ({ uid: d.id, ...d.data() })) : [profile];
   }
   if (isAdmin()) {
     if (!profile.teamId) return [profile];
     const [teamSnap, unassignedSnap] = await Promise.all([
-      db.collection("employees").where("teamId", "==", profile.teamId).get(),
-      db.collection("employees").where("teamId", "==", "").get()
+      db.collection("employees").where("teamId", "==", profile.teamId).get().catch(() => null),
+      db.collection("employees").where("teamId", "==", "").get().catch(() => null)
     ]);
     const map = new Map();
-    teamSnap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
-    unassignedSnap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
+    if (teamSnap) teamSnap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
+    if (unassignedSnap) unassignedSnap.docs.forEach((d) => map.set(d.id, { uid: d.id, ...d.data() }));
     return Array.from(map.values());
   }
-  // Employee: fetch own profile + approved teammates in same team for call selector
   if (!profile.teamId) return [profile];
-  const snap = await db.collection("employees").where("teamId", "==", profile.teamId).get();
-  return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+  const snap = await db.collection("employees").where("teamId", "==", profile.teamId).get().catch(() => null);
+  return snap ? snap.docs.map((d) => ({ uid: d.id, ...d.data() })) : [profile];
 }
 
 async function fetchBulletinsScoped() {
@@ -676,7 +881,8 @@ async function fetchBulletinsScoped() {
     if (isSuperAdmin()) return all;
     return all.filter((b) => b.scope === "company" || (profile.teamId && b.teamId === profile.teamId));
   }
-  const snap = await db.collection("bulletins").orderBy("createdAt", "desc").limit(50).get().catch(() => null);
+  if (!isApprovedAccount()) return [];
+  const snap = await db.collection("bulletins").get().catch(() => null);
   const all = snap ? snap.docs.map((d) => ({ id: d.id, ...d.data() })) : [];
   if (isSuperAdmin()) return all;
   return all.filter((b) => b.scope === "company" || (profile.teamId && b.teamId === profile.teamId));
@@ -689,6 +895,7 @@ async function fetchTasksScoped() {
     if (isAdmin()) return all.filter((t) => t.teamId === profile.teamId);
     return all.filter((t) => t.assignedTo === profile.uid || (t.assignedTo === "TEAM" && t.teamId === profile.teamId));
   }
+  if (!isApprovedAccount()) return [];
   let q = db.collection("tasks");
   if (!isSuperAdmin() && profile.teamId) {
     q = q.where("teamId", "==", profile.teamId);
@@ -702,14 +909,17 @@ async function fetchTasksScoped() {
 }
 
 async function fetchLocationsScoped() {
-  if (isEmployee()) return []; // Employees never access organisation/team location dashboard
   if (mode === "demo") {
     const all = getDemoDB().locationCheckins;
     if (isSuperAdmin()) return all;
-    return all.filter((c) => c.teamId === profile.teamId);
+    if (isAdmin()) return all.filter((c) => c.teamId === profile.teamId);
+    return all.filter((c) => c.uid === profile.uid);
   }
+  if (!isApprovedAccount()) return [];
   let q = db.collection("locationCheckins");
-  if (isAdmin()) {
+  if (isEmployee()) {
+    q = q.where("uid", "==", profile.uid);
+  } else if (isAdmin()) {
     if (!profile.teamId) return [];
     q = q.where("teamId", "==", profile.teamId);
   }
@@ -724,6 +934,7 @@ async function fetchVerificationsScoped() {
     if (isAdmin()) return all.filter((v) => v.teamId === profile.teamId);
     return all.filter((v) => v.uid === profile.uid);
   }
+  if (!isApprovedAccount()) return [];
   let q = db.collection("verifications");
   if (isEmployee()) {
     q = q.where("uid", "==", profile.uid);
@@ -742,6 +953,7 @@ async function fetchLogsScoped() {
     if (isAdmin()) return all.filter((l) => l.teamId === profile.teamId || l.actor === profile.email);
     return all.filter((l) => l.actor === profile.email);
   }
+  if (!isApprovedAccount()) return [];
   let q = db.collection("securityLogs");
   if (isEmployee()) {
     q = q.where("uid", "==", profile.uid);
@@ -755,12 +967,12 @@ async function fetchLogsScoped() {
 }
 
 /* ============================================================================
-   6. ROLE-SPECIFIC DASHBOARD BUILDER
+   6. ROLE-ISOLATED DASHBOARD INITIALIZATION
    ============================================================================ */
 const ROLE_NAV_CONFIG = {
   employee: [
-    { id: "overview", label: "My Command Overview" },
-    { id: "verify", label: "GPS & Photo Verification" },
+    { id: "overview", label: "My Operator Overview" },
+    { id: "verify", label: "Live GPS & Photo Verification" },
     { id: "comms", label: "Video Messages & Live Call" },
     { id: "bulletins", label: "Company & Team Bulletins" },
     { id: "tasks", label: "My Assigned Tasks" },
@@ -769,7 +981,7 @@ const ROLE_NAV_CONFIG = {
   admin: [
     { id: "overview", label: "Team Lead Overview" },
     { id: "team-admin", label: "My Team & Evidence Reviews" },
-    { id: "locations", label: "Team GPS Check-Ins (Map)" },
+    { id: "locations", label: "Team Street & Google Map" },
     { id: "comms", label: "Team Video & Live Calls" },
     { id: "bulletins", label: "Team Bulletins" },
     { id: "tasks", label: "Team Task Management" },
@@ -778,7 +990,7 @@ const ROLE_NAV_CONFIG = {
   superadmin: [
     { id: "overview", label: "Organisation Overview" },
     { id: "org-control", label: "Teams, Admins & Employees" },
-    { id: "locations", label: "Global GPS Oversight (Map)" },
+    { id: "locations", label: "Global Street & Google Map" },
     { id: "bulletins", label: "Company-Wide Bulletins" },
     { id: "tasks", label: "Cross-Team Tasks" },
     { id: "comms", label: "Executive Video & Calls" },
@@ -790,12 +1002,14 @@ async function enterDashboard() {
   showView("dashboardView");
   $("sessionModeBadge").textContent = mode === "demo" ? "DEMO SANDBOX" : "LIVE FIREBASE";
 
+  const pending = mode === "live" && profile.approval !== "approved";
+  $("pendingApprovalBanner").classList.toggle("hidden", !pending);
+
   const teams = await fetchTeams();
   const teamLabel = isSuperAdmin()
     ? "Organisation-Wide"
     : getTeamName(profile.teamId, teams);
 
-  // Sidebar identity card
   const initials = (profile.name || "U")
     .split(" ")
     .map((p) => p[0])
@@ -807,8 +1021,10 @@ async function enterDashboard() {
   $("roleBadge").textContent = getRole().toUpperCase();
   $("sidebarTeamTag").textContent = isSuperAdmin() ? "Scope: All Teams" : `Team: ${teamLabel}`;
 
-  // Build role-distinct sidebar navigation
-  const navItems = ROLE_NAV_CONFIG[getRole()] || ROLE_NAV_CONFIG.employee;
+  const navItems = pending
+    ? [{ id: "overview", label: "My Account & Approval Status" }]
+    : (ROLE_NAV_CONFIG[getRole()] || ROLE_NAV_CONFIG.employee);
+
   const navBox = $("dashNav");
   navBox.innerHTML = "";
   navItems.forEach((item, idx) => {
@@ -821,41 +1037,38 @@ async function enterDashboard() {
     navBox.appendChild(btn);
   });
 
-  // Role-distinct headings & visibility toggles
   if (isEmployee()) {
     $("navScopeLabel").textContent = "EMPLOYEE CLEARANCE";
     $("dashRoleEyebrow").textContent = "EMPLOYEE SECURITY PORTAL";
     $("dashHeading").innerHTML = `Operator <span class="gradient-text">Deck.</span>`;
-    $("dashSubtitle").textContent = "Submit voluntary location or photo verification, manage assigned tasks, and connect with your team.";
+    $("dashSubtitle").textContent = "Submit live one-time GPS check-ins, photo verification, and collaborate with your assigned team.";
   } else if (isAdmin()) {
     $("navScopeLabel").textContent = `ADMIN • TEAM ${teamLabel.toUpperCase()}`;
     $("dashRoleEyebrow").textContent = `SINGLE-TEAM COMMAND • TEAM ${teamLabel.toUpperCase()}`;
     $("dashHeading").innerHTML = `Team <span class="gradient-text">Command.</span>`;
-    $("dashSubtitle").textContent = `Isolated governance for Team ${teamLabel}. Approve members, review evidence, and monitor team check-ins.`;
+    $("dashSubtitle").textContent = `Isolated governance for Team ${teamLabel}. Approve members, review evidence, and inspect live street GPS pins.`;
   } else {
     $("navScopeLabel").textContent = "SUPER ADMIN • ORG CONTROL";
     $("dashRoleEyebrow").textContent = "ORGANISATION SECURITY COMMAND";
     $("dashHeading").innerHTML = `Global <span class="gradient-text">Control.</span>`;
-    $("dashSubtitle").textContent = "Full multi-team architecture, Admin role provisioning, organisation-wide GPS oversight, and SIEM audit reporting.";
+    $("dashSubtitle").textContent = "Full organisation architecture, dynamic team management, Admin promotion, and global street-level GPS oversight.";
   }
 
   document.querySelectorAll(".admin-or-super").forEach((el) => {
-    el.classList.toggle("hidden", isEmployee());
+    el.classList.toggle("hidden", isEmployee() || pending);
   });
   document.querySelectorAll(".super-only").forEach((el) => {
-    el.classList.toggle("hidden", !isSuperAdmin());
+    el.classList.toggle("hidden", !isSuperAdmin() || pending);
   });
 
-  // Populate profile card
   $("profileName").textContent = profile.name || "—";
   $("profileEmail").textContent = profile.email || "—";
   $("profileRole").textContent = getRole().toUpperCase();
   $("profileTeam").textContent = teamLabel;
-  $("profileVerified").textContent = profile.emailVerified ? "Verified" : "Unverified";
-  $("profileApproval").textContent = (profile.approval || "approved").toUpperCase();
+  $("profileVerified").textContent = profile.emailVerified ? "Verified (Gmail)" : "Unverified";
+  $("profileApproval").textContent = (profile.approval || "pending").toUpperCase();
   $("editDisplayName").value = profile.name || "";
 
-  // Set default claimed photo datetime input to current local ISO minute
   const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   if ($("claimedPhotoTime") && !$("claimedPhotoTime").value) {
     $("claimedPhotoTime").value = nowLocal;
@@ -863,17 +1076,16 @@ async function enterDashboard() {
 
   switchPanel("overview");
   await refreshAllWorkspaceData();
-  startIncomingCallListener();
+  if (!pending) startIncomingCallListener();
 }
 
 function switchPanel(panelId) {
-  // Enforce hard UI guard in addition to Firestore Rules
   if (panelId === "locations" && isEmployee()) {
-    toast("Access Denied: Location oversight is restricted to Admin and Super Admin.");
+    toast("Access Denied: Organisation/Team GPS Map is restricted to Admin and Super Admin.");
     return;
   }
   if (panelId === "team-admin" && !isAdmin() && !isSuperAdmin()) {
-    toast("Access Denied: Team administration requires Admin clearance.");
+    toast("Access Denied: Team management requires Admin clearance.");
     return;
   }
   if (panelId === "org-control" && !isSuperAdmin()) {
@@ -898,6 +1110,15 @@ document.querySelectorAll("[data-goto]").forEach((btn) => {
 });
 
 $("refreshWorkspaceBtn").onclick = async () => {
+  if (mode === "live" && auth?.currentUser && db) {
+    const snap = await db.collection("employees").doc(auth.currentUser.uid).get();
+    if (snap.exists) {
+      profile = { uid: auth.currentUser.uid, ...snap.data(), email: auth.currentUser.email, emailVerified: auth.currentUser.emailVerified };
+      await enterDashboard();
+      toast("Profile & workspace synchronized from Firebase.");
+      return;
+    }
+  }
   await refreshAllWorkspaceData();
   toast("Workspace synchronized.");
 };
@@ -913,12 +1134,12 @@ async function refreshAllWorkspaceData() {
     fetchLogsScoped()
   ]);
 
-  renderRoleKPIs({ teams, employees, bulletins, tasks, locations, verifications, logs });
+  renderRoleKPIs({ teams, employees, tasks, locations, verifications, logs });
   renderQuickActions();
   renderOverviewPreviews(bulletins, logs);
   renderBulletins(bulletins, teams);
-  renderTasks(tasks, teams, employees);
-  renderMyVerifications(verifications);
+  renderTasks(tasks, teams);
+  renderMyVerifications(verifications, locations);
   renderCallPeerOptions(employees);
   renderVideoMessagesList(teams);
   renderLogsTable(logs, teams);
@@ -944,16 +1165,16 @@ function renderRoleKPIs({ teams, employees, tasks, locations, verifications, log
 
   if (isEmployee()) {
     const openTasks = tasks.filter((t) => t.status !== "done").length;
-    addCard("CLEARANCE STATUS", "APPROVED", "Email verified & active");
+    addCard("GMAIL & CLEARANCE", (profile.approval || "pending").toUpperCase(), "Firebase Auth verified");
     addCard("ASSIGNED TEAM", getTeamName(profile.teamId, teams).toUpperCase(), "Isolated team workspace");
-    addCard("PENDING TASKS", String(openTasks), `${tasks.length} total assigned`);
-    addCard("MY SUBMISSIONS", String(verifications.length), "Photo / evidence uploads");
+    addCard("ACTIVE TASKS", String(openTasks), `${tasks.length} total assigned`);
+    addCard("MY SUBMISSIONS", String(locations.length + verifications.length), `${locations.length} GPS • ${verifications.length} Photo`);
   } else if (isAdmin()) {
     const teamMembers = employees.filter((e) => e.teamId === profile.teamId);
     const pendingApprovals = teamMembers.filter((e) => e.approval === "pending").length;
     addCard("MANAGED TEAM", getTeamName(profile.teamId, teams).toUpperCase(), "Single-team authority");
     addCard("TEAM ROSTER", String(teamMembers.length), `${pendingApprovals} pending approval`);
-    addCard("TEAM GPS CHECK-INS", String(locations.length), "Voluntary submissions");
+    addCard("TEAM GPS CHECK-INS", String(locations.length), "Live street map pins");
     addCard("EVIDENCE QUEUE", String(verifications.filter((v) => v.status === "pending").length), "Awaiting team review");
   } else {
     const adminCount = employees.filter((e) => e.role === "admin").length;
@@ -967,22 +1188,27 @@ function renderRoleKPIs({ teams, employees, tasks, locations, verifications, log
 function renderQuickActions() {
   const box = $("quickActionsList");
   box.innerHTML = "";
+  if (mode === "live" && profile.approval !== "approved") {
+    box.innerHTML = `<div class="notice">Awaiting Admin or Super Admin approval. Click <b>Sync Data</b> in the top right after your administrator approves your account.</div>`;
+    return;
+  }
+
   const actions = isEmployee()
     ? [
-        { label: "SUBMIT VOLUNTARY GPS / PHOTO CHECK-IN", panel: "verify", primary: true },
+        { label: "SUBMIT LIVE GPS / PHOTO CHECK-IN", panel: "verify", primary: true },
         { label: "OPEN VIDEO MESSAGES & WEBRTC CALL", panel: "comms", primary: false },
         { label: "VIEW MY ASSIGNED TASKS", panel: "tasks", primary: false }
       ]
     : isAdmin()
     ? [
         { label: "MANAGE MY TEAM & REVIEW EVIDENCE", panel: "team-admin", primary: true },
-        { label: "OPEN TEAM GOOGLE MAPS OVERSIGHT", panel: "locations", primary: false },
+        { label: "OPEN TEAM STREET & GOOGLE MAP", panel: "locations", primary: false },
         { label: "PUBLISH TEAM BULLETIN OR TASK", panel: "bulletins", primary: false }
       ]
     : [
         { label: "MANAGE TEAMS, ADMINS & ROLES", panel: "org-control", primary: true },
-        { label: "ORGANISATION GPS MAP OVERSIGHT", panel: "locations", primary: false },
-        { label: "EXPORT ORGANISATION SECURITY LOGS", panel: "logs", primary: false }
+        { label: "GLOBAL STREET & GOOGLE MAP OVERSIGHT", panel: "locations", primary: false },
+        { label: "EXPORT ORGANISATION SIEM CSV", panel: "logs", primary: false }
       ];
 
   actions.forEach((a) => {
@@ -1019,7 +1245,6 @@ function renderOverviewPreviews(bulletins, logs) {
   if (!logs.length) lBox.innerHTML = `<p class="muted">No activity recorded yet.</p>`;
 }
 
-// Profile display name update
 $("profileUpdateForm").onsubmit = async (e) => {
   e.preventDefault();
   const newName = $("editDisplayName").value.trim();
@@ -1044,49 +1269,75 @@ $("profileUpdateForm").onsubmit = async (e) => {
 };
 
 /* ============================================================================
-   7. VOLUNTARY ONE-TIME GPS CHECK-IN & PHOTO VERIFICATION ALTERNATIVE
+   7. LIVE GPS CAPTURE + INSTANT STREET MAP PREVIEW + PHOTO VERIFICATION
    ============================================================================ */
+function renderEmployeeSelfStreetMap(lat, lng, accuracyMeters) {
+  const box = $("employeeSelfMapBox");
+  box.classList.remove("hidden");
+
+  if (typeof L !== "undefined") {
+    if (!selfLeafletMap) {
+      selfLeafletMap = L.map("employeeSelfMap").setView([lat, lng], 16);
+      L.tileLayer(STREET_TILE_SOURCES.street.url, {
+        maxZoom: 19,
+        attribution: STREET_TILE_SOURCES.street.attr
+      }).addTo(selfLeafletMap);
+    } else {
+      selfLeafletMap.setView([lat, lng], 16);
+    }
+    setTimeout(() => selfLeafletMap.invalidateSize(), 120);
+
+    L.marker([lat, lng])
+      .addTo(selfLeafletMap)
+      .bindPopup(`<b>Your Verified Check-In</b><br>Lat: ${lat}, Lng: ${lng}<br>Accuracy: ±${accuracyMeters}m`)
+      .openPopup();
+    L.circle([lat, lng], { radius: accuracyMeters, color: "#ff6b35", fillOpacity: 0.15 }).addTo(selfLeafletMap);
+  }
+}
+
 $("captureLocation").onclick = () => {
   if (!$("gpsConsentCheck").checked) {
-    toast("Please check the voluntary consent box before sharing GPS location.");
+    toast("Please check the voluntary consent box before capturing GPS.");
     return;
   }
   if (!navigator.geolocation) {
-    $("locationOutput").textContent = "Geolocation API is not supported in this browser.";
+    $("locationOutput").textContent = "Geolocation API is not supported by this browser.";
     return;
   }
   if (!profile.teamId && !isSuperAdmin()) {
-    toast("You must be assigned to a team before submitting a team check-in.");
+    toast("You must be assigned to a team before submitting a team GPS check-in.");
     return;
   }
 
-  $("locationOutput").textContent = "Requesting explicit browser location permission...";
+  $("locationOutput").textContent = "Acquiring high-accuracy GPS fix from browser/device...";
   navigator.geolocation.getCurrentPosition(
     async (pos) => {
+      const lat = Number(pos.coords.latitude.toFixed(6));
+      const lng = Number(pos.coords.longitude.toFixed(6));
+      const acc = Math.round(pos.coords.accuracy);
       const nowIso = new Date().toISOString();
+
       const record = {
         uid: profile.uid,
         name: profile.name,
         email: profile.email,
         teamId: profile.teamId || "org-hq",
-        latitude: Number(pos.coords.latitude.toFixed(6)),
-        longitude: Number(pos.coords.longitude.toFixed(6)),
-        accuracyMeters: Math.round(pos.coords.accuracy),
+        latitude: lat,
+        longitude: lng,
+        accuracyMeters: acc,
         consentGranted: true,
         createdAtStr: new Date().toLocaleString()
       };
 
-      $("locationOutput").textContent = JSON.stringify(
-        {
-          status: "SUBMITTED_WITH_CONSENT",
-          latitude: record.latitude,
-          longitude: record.longitude,
-          accuracyMeters: record.accuracyMeters,
-          timestamp: nowIso
-        },
-        null,
-        2
-      );
+      renderEmployeeSelfStreetMap(lat, lng, acc);
+
+      $("locationOutput").innerHTML =
+        `STATUS: LIVE GPS CHECK-IN RECORDED\n` +
+        `LATITUDE : ${lat}\n` +
+        `LONGITUDE: ${lng}\n` +
+        `ACCURACY : ±${acc} meters\n` +
+        `TIMESTAMP: ${nowIso}\n` +
+        `GOOGLE MAPS LINK: <a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener" style="color:var(--accent2);">Open Exact Street Pin in Google Maps ↗</a>`;
 
       if (mode === "demo") {
         const state = getDemoDB();
@@ -1101,29 +1352,31 @@ $("captureLocation").onclick = () => {
 
       await logEvent(
         "Location Verification",
-        `Voluntary one-time GPS check-in (${record.latitude}, ${record.longitude})`,
+        `Live voluntary GPS check-in (${lat}, ${lng}, ±${acc}m)`,
         "SUCCESS"
       );
-      toast("One-time GPS check-in submitted securely.");
+      toast("Live GPS check-in captured & plotted on street map!");
       await refreshAllWorkspaceData();
     },
     (err) => {
-      $("locationOutput").textContent = `Location permission denied or unavailable: ${err.message}\nYou may use Option B (Photo Verification) instead.`;
+      $("locationOutput").textContent =
+        `GPS Error (${err.code}): ${err.message}\n` +
+        `Tip: Ensure Location Services are enabled and you opened the site over http://localhost or https://.\n` +
+        `You can use Option B (Photo Verification) if GPS is unavailable.`;
     },
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
   );
 };
 
-// Camera capture or file upload for Photo Verification
 $("startCamera").onclick = async () => {
   try {
     photoCameraStream = await navigator.mediaDevices.getUserMedia({ video: true });
     $("cameraVideo").srcObject = photoCameraStream;
     $("cameraVideo").classList.remove("hidden");
     $("takeSnapshot").disabled = false;
-    $("cameraMessage").textContent = "Camera active. Frame your verification photo and click Capture Frame.";
+    $("cameraMessage").textContent = "Camera active. Click Capture Frame when ready.";
   } catch (err) {
-    $("cameraMessage").textContent = `Camera unavailable (${err.message}). You can upload an image file instead.`;
+    $("cameraMessage").textContent = `Camera unavailable (${err.message}). Use "Upload Photo File" instead.`;
   }
 };
 
@@ -1137,7 +1390,7 @@ $("takeSnapshot").onclick = () => {
   pendingPhotoDataUrl = canvas.toDataURL("image/jpeg", 0.8);
   $("facePreview").src = pendingPhotoDataUrl;
   $("facePreview").classList.remove("hidden");
-  $("cameraMessage").textContent = "Frame captured. Verify claimed date/time below and submit.";
+  $("cameraMessage").textContent = "Frame captured. Verify claimed date/time and submit.";
   stopPhotoCamera();
 };
 
@@ -1153,7 +1406,7 @@ $("photoFileInput").onchange = (e) => {
     pendingPhotoDataUrl = reader.result;
     $("facePreview").src = pendingPhotoDataUrl;
     $("facePreview").classList.remove("hidden");
-    $("cameraMessage").textContent = `Loaded image "${file.name}". Ready to submit.`;
+    $("cameraMessage").textContent = `Loaded "${file.name}". Ready to submit.`;
     stopPhotoCamera();
   };
   reader.readAsDataURL(file);
@@ -1174,7 +1427,7 @@ function stopPhotoCamera() {
 $("photoVerifyForm").onsubmit = async (e) => {
   e.preventDefault();
   if (!pendingPhotoDataUrl) {
-    toast("Please capture a camera frame or upload an image file first.");
+    toast("Capture a camera frame or select a photo file first.");
     return;
   }
   if (!profile.teamId && !isSuperAdmin()) {
@@ -1192,7 +1445,6 @@ $("photoVerifyForm").onsubmit = async (e) => {
     let imageUrl = pendingPhotoDataUrl;
 
     if (mode === "live" && storage && currentUser) {
-      // Upload blob to Firebase Storage path validated by storage.rules
       const res = await fetch(pendingPhotoDataUrl);
       const blob = await res.blob();
       const fileRef = storage.ref(`verifications/${teamId}/${currentUser.uid}/photo_${Date.now()}.jpg`);
@@ -1227,7 +1479,7 @@ $("photoVerifyForm").onsubmit = async (e) => {
 
     await logEvent(
       "Evidence Upload",
-      `Submitted photo verification (User-Claimed: ${claimedTime} | Server Upload: ${serverUploadTime})`,
+      `Submitted photo evidence (User-Claimed: ${claimedTime} | Server Upload: ${serverUploadTime})`,
       "SUCCESS"
     );
 
@@ -1235,7 +1487,7 @@ $("photoVerifyForm").onsubmit = async (e) => {
     $("facePreview").classList.add("hidden");
     $("photoNote").value = "";
     $("cameraMessage").textContent = "Photo verification submitted for Team Admin review.";
-    toast("Photo verification uploaded.");
+    toast("Photo verification submitted.");
     await refreshAllWorkspaceData();
   } catch (err) {
     toast("Upload failed: " + err.message);
@@ -1244,11 +1496,29 @@ $("photoVerifyForm").onsubmit = async (e) => {
   }
 };
 
-function renderMyVerifications(list) {
+function renderMyVerifications(verifications, locations = []) {
   const box = $("myVerificationsList");
   if (!box) return;
   box.innerHTML = "";
-  const mine = list.filter((v) => v.uid === profile.uid);
+
+  const myLocs = locations.filter((l) => l.uid === profile.uid);
+  myLocs.forEach((l) => {
+    const div = document.createElement("div");
+    div.className = "item";
+    div.innerHTML = `
+      <div>
+        <b>Live GPS Check-In (${l.latitude}, ${l.longitude})</b>
+        <small>Accuracy: ±${l.accuracyMeters || "?"}m • Submitted: ${escapeHtml(l.createdAtStr || "")}</small>
+      </div>
+      <div class="item-actions">
+        <a class="mini-btn" href="https://www.google.com/maps?q=${l.latitude},${l.longitude}" target="_blank" rel="noopener">GOOGLE MAPS ↗</a>
+        <span class="badge good">RECORDED</span>
+      </div>
+    `;
+    box.appendChild(div);
+  });
+
+  const mine = verifications.filter((v) => v.uid === profile.uid);
   mine.forEach((v) => {
     const badgeClass = v.status === "approved" ? "good" : v.status === "rejected" ? "bad" : "warn";
     const div = document.createElement("div");
@@ -1262,11 +1532,14 @@ function renderMyVerifications(list) {
     `;
     box.appendChild(div);
   });
-  if (!mine.length) box.innerHTML = `<p class="muted">No photo verifications submitted yet.</p>`;
+
+  if (!myLocs.length && !mine.length) {
+    box.innerHTML = `<p class="muted">No GPS check-ins or photo verifications submitted yet.</p>`;
+  }
 }
 
 /* ============================================================================
-   8. RECORDED VIDEO MESSAGES & LIVE PEER-TO-PEER WEBRTC CALLS
+   8. RECORDED VIDEO MESSAGES & PEER-TO-PEER WEBRTC CALLS
    ============================================================================ */
 $("recPrepareBtn").onclick = async () => {
   try {
@@ -1298,14 +1571,14 @@ $("recStartBtn").onclick = () => {
     $("recPlaybackVideo").src = previewUrl;
     $("recPlaybackVideo").classList.remove("hidden");
     $("recSubmitBtn").disabled = false;
-    $("recStatusMsg").textContent = `Recording complete (${(recordedBlob.size / 1024).toFixed(1)} KB). Preview above and submit.`;
+    $("recStatusMsg").textContent = `Recording complete (${(recordedBlob.size / 1024).toFixed(1)} KB). Preview above and upload.`;
     stopRecCamera();
   };
 
   mediaRecorder.start();
   $("recStartBtn").disabled = true;
   $("recStopBtn").disabled = false;
-  $("recStatusMsg").textContent = "Recording in progress... Speak clearly into your microphone.";
+  $("recStatusMsg").textContent = "Recording in progress...";
 };
 
 $("recStopBtn").onclick = () => {
@@ -1340,7 +1613,6 @@ $("videoMsgForm").onsubmit = async (e) => {
       await ref.put(recordedBlob, { contentType: "video/webm" });
       videoUrl = await ref.getDownloadURL();
     } else {
-      // Demo mode: store metadata + session object URL (kept lightweight for localStorage)
       videoUrl = URL.createObjectURL(recordedBlob);
     }
 
@@ -1377,8 +1649,8 @@ $("videoMsgForm").onsubmit = async (e) => {
     recordedBlob = null;
     $("videoMsgTitle").value = "";
     $("recPlaybackVideo").classList.add("hidden");
-    $("recStatusMsg").textContent = "Video message uploaded to team channel.";
-    toast("Recorded video message submitted.");
+    $("recStatusMsg").textContent = "Video message uploaded.";
+    toast("Video message submitted.");
     await refreshAllWorkspaceData();
   } catch (err) {
     toast("Video upload failed: " + err.message);
@@ -1406,15 +1678,15 @@ function renderVideoMessagesList(teams) {
     box.appendChild(div);
   });
   if (!items.length) {
-    box.innerHTML = `<p class="muted">${mode === "demo" ? "No recorded video messages in this team channel yet." : "Live video messages appear in the Team Evidence Review queue."}</p>`;
+    box.innerHTML = `<p class="muted">${mode === "demo" ? "No recorded video messages in this team channel yet." : "Live video submissions appear in the Team Evidence Audit Queue."}</p>`;
   }
 }
 
-/* ---------- LIVE PEER-TO-PEER WEBRTC CALLS (FIRESTORE SIGNALLING) ---------- */
+/* ---------- WEBRTC LIVE CALLS ---------- */
 function renderCallPeerOptions(employees) {
   const sel = $("callPeerSelect");
   if (!sel) return;
-  sel.innerHTML = `<option value="">-- Select Team Member / Lead to Call --</option>`;
+  sel.innerHTML = `<option value="">-- Select Team Member / Lead --</option>`;
   employees
     .filter((u) => u.uid !== profile.uid && u.approval === "approved")
     .forEach((u) => {
@@ -1441,23 +1713,20 @@ function createPeerConnection() {
   const pc = new RTCPeerConnection({
     iceServers: window.WEBRTC_ICE_SERVERS || [{ urls: "stun:stun.l.google.com:19302" }]
   });
-
   localCallStream.getTracks().forEach((track) => pc.addTrack(track, localCallStream));
-
   const remoteStream = new MediaStream();
   $("remoteCallVideo").srcObject = remoteStream;
   pc.ontrack = (event) => {
     event.streams[0].getTracks().forEach((track) => remoteStream.addTrack(track));
-    $("remoteCallLabel").textContent = "REMOTE STREAM (CONNECTED)";
+    $("remoteCallLabel").textContent = "REMOTE (CONNECTED)";
   };
-
   return pc;
 }
 
 $("startCallBtn").onclick = async () => {
   const calleeUid = $("callPeerSelect").value;
   if (!calleeUid) {
-    toast("Select a teammate or Admin from the dropdown first.");
+    toast("Select a recipient from the dropdown first.");
     return;
   }
 
@@ -1466,14 +1735,12 @@ $("startCallBtn").onclick = async () => {
     await logEvent("Communications", `Initiated live WebRTC call to ${calleeUid}`, "INFO");
 
     if (mode === "demo") {
-      // Demo sandbox loopback preview so user can test camera, mic, mute, and dual-consent UI locally
       $("remoteCallVideo").srcObject = localCallStream;
-      $("remoteCallLabel").textContent = "DEMO SANDBOX LOOPBACK (LOCAL PREVIEW)";
-      $("callStatusMsg").textContent = "Demo mode: Local WebRTC media pipeline active. Switch to Live Firebase mode to connect two separate browser sessions.";
+      $("remoteCallLabel").textContent = "DEMO LOOPBACK PREVIEW";
+      $("callStatusMsg").textContent = "Demo mode: Local WebRTC camera/mic pipeline active. Use Live Firebase mode across two browser tabs/devices for real P2P calls.";
       return;
     }
 
-    // Live Firebase Firestore Signalling
     rtcPeer = createPeerConnection();
     const callDocRef = db.collection("calls").doc();
     activeCallId = callDocRef.id;
@@ -1644,7 +1911,7 @@ function updateRecordingConsentUI() {
   $("peerConsentBadge").textContent = peerRecConsent ? "YES" : "NO";
   const mutual = localOk && peerRecConsent;
   $("callRecStateBadge").textContent = mutual
-    ? "MUTUAL CONSENT GRANTED (STILL UNRECORDED STREAM)"
+    ? "MUTUAL CONSENT GRANTED (LIVE STREAM ONLY)"
     : "NOT RECORDED (CONSENT REQUIRED)";
 }
 
@@ -1668,7 +1935,7 @@ async function endLiveCall(notifyRemote = true) {
   }
   $("localCallVideo").srcObject = null;
   $("remoteCallVideo").srcObject = null;
-  $("remoteCallLabel").textContent = "REMOTE STREAM (WAITING)";
+  $("remoteCallLabel").textContent = "REMOTE (WAITING)";
   $("toggleMicBtn").disabled = true;
   $("toggleCamBtn").disabled = true;
   $("hangupCallBtn").disabled = true;
@@ -1689,11 +1956,10 @@ function cleanupAllMedia() {
 }
 
 /* ============================================================================
-   9. BULLETINS & TASK MANAGEMENT (ROLE-SCOPED)
+   9. BULLETINS & TASKS (ROLE-SCOPED)
    ============================================================================ */
 $("addBulletinBtn").onclick = () => {
   $("bulletinForm").classList.toggle("hidden");
-  // Admins can ONLY publish to their own team; Super Admins can choose Company-Wide or Team
   const scopeSel = $("bulletinScopeSelect");
   if (isAdmin()) {
     scopeSel.value = "team";
@@ -1829,7 +2095,7 @@ $("taskForm").onsubmit = async (e) => {
   await logEvent("Task", `Assigned task "${title}" to ${assigneeName}`, "SUCCESS", teamId);
   $("taskTitle").value = "";
   $("taskForm").classList.add("hidden");
-  toast("Task created and assigned.");
+  toast("Task assigned.");
   await refreshAllWorkspaceData();
 };
 
@@ -1904,34 +2170,30 @@ async function updateTaskStatus(taskId, newStatus, teamId) {
   } else if (db) {
     await db.collection("tasks").doc(taskId).update({ status: newStatus });
   }
-  await logEvent("Task", `Updated task ${taskId} status to ${newStatus.toUpperCase()}`, "SUCCESS", teamId);
+  await logEvent("Task", `Updated task ${taskId} to ${newStatus.toUpperCase()}`, "SUCCESS", teamId);
   toast(`Task marked ${newStatus.replace("_", " ")}.`);
   await refreshAllWorkspaceData();
 }
 
 /* ============================================================================
-   10. ADMIN PANEL (SINGLE-TEAM ISOLATED MANAGEMENT & EVIDENCE REVIEW)
+   10. ADMIN PANEL (SINGLE-TEAM ISOLATED MANAGEMENT)
    ============================================================================ */
 let cachedAdminEmployees = [];
-let cachedTeamsForAdmin = [];
 
 function renderAdminTeamPanel(employees, verifications, teams) {
   cachedAdminEmployees = employees;
-  cachedTeamsForAdmin = teams;
-
   const myTeamName = isSuperAdmin() ? "All Teams (Super Admin View)" : getTeamName(profile.teamId, teams);
   $("adminTeamHeader").textContent = `Team Roster & Approvals — ${myTeamName}`;
 
   renderAdminRosterTable();
 
-  // Unassigned employees pool (Admin can onboard into their single team)
   const poolBox = $("unassignedPoolList");
   poolBox.innerHTML = "";
   const unassigned = employees.filter((e) => e.role === "employee" && !e.teamId);
   unassigned.forEach((u) => {
     const div = document.createElement("div");
     div.className = "item";
-    div.innerHTML = `<div><b>${escapeHtml(u.name)}</b><small>${escapeHtml(u.email)} • Status: ${escapeHtml(u.approval.toUpperCase())}</small></div>`;
+    div.innerHTML = `<div><b>${escapeHtml(u.name)}</b><small>${escapeHtml(u.email)} • Status: ${escapeHtml((u.approval || "pending").toUpperCase())}</small></div>`;
     if (isAdmin() && profile.teamId) {
       const btn = document.createElement("button");
       btn.className = "mini-btn good";
@@ -1943,7 +2205,6 @@ function renderAdminTeamPanel(employees, verifications, teams) {
   });
   if (!unassigned.length) poolBox.innerHTML = `<p class="muted">No unassigned employees waiting in the onboarding pool.</p>`;
 
-  // Team Evidence Review Queue (Photo & Video)
   const evBox = $("adminEvidenceList");
   evBox.innerHTML = "";
   verifications.forEach((v) => {
@@ -1953,7 +2214,7 @@ function renderAdminTeamPanel(employees, verifications, teams) {
     div.innerHTML = `
       <div>
         <b>${escapeHtml(v.name)} (${escapeHtml((v.type || "photo").toUpperCase())})</b>
-        <small>User-Claimed Capture Time: <b>${escapeHtml(v.claimedTime || "N/A")}</b> | Server Upload Time: <b>${escapeHtml(v.serverUploadTime || "N/A")}</b></small>
+        <small>User-Claimed Time: <b>${escapeHtml(v.claimedTime || "N/A")}</b> | Server Upload Time: <b>${escapeHtml(v.serverUploadTime || "N/A")}</b></small>
         <small>${v.note ? "Note: " + escapeHtml(v.note) : ""}</small>
       </div>
       <div class="item-actions">
@@ -1969,6 +2230,15 @@ function renderAdminTeamPanel(employees, verifications, teams) {
       viewBtn.rel = "noopener";
       viewBtn.textContent = "INSPECT PHOTO";
       acts.appendChild(viewBtn);
+    }
+    if (v.videoUrl) {
+      const vidBtn = document.createElement("a");
+      vidBtn.className = "mini-btn";
+      vidBtn.href = v.videoUrl;
+      vidBtn.target = "_blank";
+      vidBtn.rel = "noopener";
+      vidBtn.textContent = "PLAY VIDEO";
+      acts.appendChild(vidBtn);
     }
     if (v.status === "pending") {
       const appBtn = document.createElement("button");
@@ -2010,12 +2280,11 @@ function renderAdminRosterTable() {
       <td><b>${escapeHtml(u.name)}</b></td>
       <td>${escapeHtml(u.email)}</td>
       <td><span class="badge accent">${escapeHtml(u.role.toUpperCase())}</span></td>
-      <td><span class="badge ${badgeClass}">${escapeHtml(u.approval.toUpperCase())}</span></td>
+      <td><span class="badge ${badgeClass}">${escapeHtml((u.approval || "pending").toUpperCase())}</span></td>
       <td class="item-actions"></td>
     `;
     const tdAct = tr.querySelector("td.item-actions");
 
-    // Admin can only manage employees (not self, not other admins/superadmins)
     if (u.role === "employee" && u.uid !== profile.uid) {
       if (u.approval !== "approved") {
         const b1 = document.createElement("button");
@@ -2081,7 +2350,7 @@ async function adminSetMemberApproval(targetUid, status) {
     await db.collection("employees").doc(targetUid).update({ approval: status });
   }
   await logEvent("Access Control", `Set employee ${targetUid} approval to ${status.toUpperCase()}`, "SUCCESS");
-  toast(`Employee status updated to ${status.toUpperCase()}.`);
+  toast(`Employee status set to ${status.toUpperCase()}.`);
   await refreshAllWorkspaceData();
 }
 
@@ -2121,7 +2390,7 @@ async function reviewVerificationEvidence(docId, decision, teamId) {
 }
 
 /* ============================================================================
-   11. SUPER ADMIN PANEL (ORGANISATION-WIDE TEAMS, ADMINS & EMPLOYEES)
+   11. SUPER ADMIN PANEL (ORGANISATION-WIDE CONTROL)
    ============================================================================ */
 let cachedOrgTeams = [];
 let cachedOrgEmployees = [];
@@ -2130,7 +2399,6 @@ function renderSuperAdminPanel(teams, employees) {
   cachedOrgTeams = teams;
   cachedOrgEmployees = employees;
 
-  // 1. Dynamic Teams Grid
   const tGrid = $("superTeamsGrid");
   tGrid.innerHTML = "";
   teams.forEach((t) => {
@@ -2160,7 +2428,6 @@ function renderSuperAdminPanel(teams, employees) {
     tGrid.appendChild(card);
   });
 
-  // 2. Admin Promotion & Assignment Dropdowns (1 Admin = 1 Team)
   const candSel = $("adminCandidateSelect");
   candSel.innerHTML = "";
   employees
@@ -2181,7 +2448,6 @@ function renderSuperAdminPanel(teams, employees) {
     targetTeamSel.appendChild(opt);
   });
 
-  // 3. Active Team Admins List (with Demote/Unassign controls)
   const admList = $("activeAdminsList");
   admList.innerHTML = "";
   const admins = employees.filter((u) => u.role === "admin");
@@ -2200,7 +2466,6 @@ function renderSuperAdminPanel(teams, employees) {
   });
   if (!admins.length) admList.innerHTML = `<p class="muted">No Team Admins currently assigned.</p>`;
 
-  // 4. Populate Org Directory Team Filter
   const orgTeamF = $("orgTeamFilter");
   const prevVal = orgTeamF.value;
   orgTeamF.innerHTML = `<option value="all">All Teams</option><option value="unassigned">Unassigned</option>`;
@@ -2226,7 +2491,7 @@ $("createTeamForm").onsubmit = async (e) => {
   if (mode === "demo") {
     const state = getDemoDB();
     if (state.teams.some((t) => t.id === id)) {
-      toast("A team with that identifier already exists.");
+      toast("Team already exists.");
       return;
     }
     state.teams.push({ id, name, sector, adminUid: "" });
@@ -2246,7 +2511,7 @@ async function superDeleteTeam(teamId, teamName) {
   if (!isSuperAdmin()) return;
   const assignedCount = cachedOrgEmployees.filter((u) => u.teamId === teamId).length;
   if (assignedCount > 0) {
-    toast(`Cannot delete Team ${teamName}: ${assignedCount} user(s) are still assigned to it. Reassign them first.`);
+    toast(`Cannot delete Team ${teamName}: ${assignedCount} user(s) still assigned.`);
     return;
   }
   if (mode === "demo") {
@@ -2268,7 +2533,6 @@ $("assignAdminForm").onsubmit = async (e) => {
   const teamId = $("adminTargetTeamSelect").value;
   if (!uid || !teamId) return;
 
-  // Enforce 1 Admin per team: if another admin already leads target team, demote previous lead to employee
   const existingLead = cachedOrgEmployees.find((u) => u.role === "admin" && u.teamId === teamId && u.uid !== uid);
 
   if (mode === "demo") {
@@ -2310,7 +2574,7 @@ async function superDemoteAdmin(uid, name) {
   } else if (db) {
     await db.collection("employees").doc(uid).update({ role: "employee" });
   }
-  await logEvent("Access Control", `Super Admin demoted ${name} from Admin to Employee`, "WARNING");
+  await logEvent("Access Control", `Super Admin demoted ${name} to Employee`, "WARNING");
   toast(`${name} demoted to Employee.`);
   await refreshAllWorkspaceData();
 }
@@ -2346,7 +2610,6 @@ function renderOrgDirectoryTable() {
       <td class="item-actions"></td>
     `;
 
-    // Team selector cell
     const teamTd = tr.children[3];
     if (u.role === "superadmin") {
       teamTd.innerHTML = `<span class="muted">Organisation-Wide</span>`;
@@ -2364,7 +2627,6 @@ function renderOrgDirectoryTable() {
       teamTd.appendChild(sel);
     }
 
-    // Approval controls cell
     const actTd = tr.children[5];
     if (u.role !== "superadmin") {
       if (u.approval !== "approved") {
@@ -2410,7 +2672,7 @@ async function superReassignUserTeam(uid, newTeamId) {
 }
 
 /* ============================================================================
-   12. GOOGLE MAPS & GEOLOCATION OVERSIGHT (ADMIN = 1 TEAM, SUPER ADMIN = ALL)
+   12. REAL INTERACTIVE STREET MAP & GOOGLE MAPS OVERSIGHT
    ============================================================================ */
 function loadGoogleMapsScript() {
   return new Promise((resolve) => {
@@ -2446,11 +2708,11 @@ async function renderLocationsAndMap() {
   const [locations, teams] = await Promise.all([fetchLocationsScoped(), fetchTeams()]);
 
   if (isAdmin()) {
-    $("mapScopeEyebrow").textContent = `TEAM ${getTeamName(profile.teamId, teams).toUpperCase()} GEOLOCATION`;
-    $("mapScopeDesc").textContent = "Showing voluntary one-time GPS check-ins submitted strictly by members of your assigned team.";
+    $("mapScopeEyebrow").textContent = `TEAM ${getTeamName(profile.teamId, teams).toUpperCase()} STREET MAP OVERSIGHT`;
+    $("mapScopeDesc").textContent = "Real street-level GPS pins for voluntary check-ins submitted strictly by your assigned team.";
   } else {
-    $("mapScopeEyebrow").textContent = "ORGANISATION-WIDE GEOLOCATION OVERSIGHT";
-    $("mapScopeDesc").textContent = "Showing voluntary one-time GPS check-ins across all teams. Filter by team or employee below.";
+    $("mapScopeEyebrow").textContent = "ORGANISATION-WIDE STREET & GOOGLE MAP OVERSIGHT";
+    $("mapScopeDesc").textContent = "Real street-level GPS pins across all teams. Filter by team, employee, or switch map tile layers.";
 
     const mapTeamSel = $("mapTeamFilter");
     const prev = mapTeamSel.value;
@@ -2475,7 +2737,6 @@ async function renderLocationsAndMap() {
     return matchTeam && matchEmp;
   });
 
-  // Render list below map
   const listBox = $("locationList");
   listBox.innerHTML = "";
   filtered.forEach((loc) => {
@@ -2484,36 +2745,38 @@ async function renderLocationsAndMap() {
     div.innerHTML = `
       <div>
         <b>${escapeHtml(loc.name || loc.email)}</b> <span class="badge accent">Team ${escapeHtml(getTeamName(loc.teamId, teams))}</span>
-        <small>Coordinates: <b>${loc.latitude}, ${loc.longitude}</b> (±${loc.accuracyMeters || "?"}m) • Consent: Explicit • Submitted: ${escapeHtml(loc.createdAtStr || "")}</small>
+        <small>GPS Coordinates: <b>${loc.latitude}, ${loc.longitude}</b> (±${loc.accuracyMeters || "?"}m) • Consent: Explicit • Submitted: ${escapeHtml(loc.createdAtStr || "")}</small>
       </div>
-      <a class="mini-btn good" href="https://www.google.com/maps?q=${loc.latitude},${loc.longitude}" target="_blank" rel="noopener">OPEN IN GOOGLE MAPS ↗</a>
+      <div class="item-actions">
+        <button type="button" class="mini-btn" data-zoomlat="${loc.latitude}" data-zoomlng="${loc.longitude}">ZOOM ON MAP</button>
+        <a class="mini-btn good" href="https://www.google.com/maps?q=${loc.latitude},${loc.longitude}" target="_blank" rel="noopener">OPEN GOOGLE MAPS ↗</a>
+      </div>
     `;
+    div.querySelector("[data-zoomlat]").onclick = () => {
+      if (leafletMap) leafletMap.setView([Number(loc.latitude), Number(loc.longitude)], 16);
+      if (gMap) {
+        gMap.setCenter({ lat: Number(loc.latitude), lng: Number(loc.longitude) });
+        gMap.setZoom(16);
+      }
+    };
     listBox.appendChild(div);
   });
   if (!filtered.length) {
     listBox.innerHTML = `<p class="muted">No voluntary location check-ins match the selected filter.</p>`;
   }
 
-  // Render interactive Google Map or Tactical Coordinate Grid Fallback
   const hasGoogleMaps = await loadGoogleMapsScript();
   if (hasGoogleMaps && window.google?.maps) {
+    $("streetMapCanvas").classList.add("hidden");
     $("googleMapCanvas").classList.remove("hidden");
-    $("fallbackTacticalMap").classList.add("hidden");
-    $("mapProviderNote").textContent = "Google Maps JavaScript API active. Markers represent voluntary check-ins only.";
+    $("mapProviderNote").textContent = "Google Maps JavaScript API active. Showing real street-level pins for voluntary check-ins.";
 
     if (!gMap) {
       gMap = new google.maps.Map($("googleMapCanvas"), {
         center: { lat: 28.6139, lng: 77.2090 },
-        zoom: 5,
-        styles: [
-          { elementType: "geometry", stylers: [{ color: "#0d1520" }] },
-          { elementType: "labels.text.stroke", stylers: [{ color: "#0d1520" }] },
-          { elementType: "labels.text.fill", stylers: [{ color: "#8fa3b8" }] },
-          { featureType: "water", elementType: "geometry", stylers: [{ color: "#060a10" }] }
-        ]
+        zoom: 6
       });
     }
-
     gMarkers.forEach((m) => m.setMap(null));
     gMarkers = [];
     const bounds = new google.maps.LatLngBounds();
@@ -2535,47 +2798,74 @@ async function renderLocationsAndMap() {
 
     if (filtered.length) {
       gMap.fitBounds(bounds);
-      if (filtered.length === 1) gMap.setZoom(14);
+      if (filtered.length === 1) gMap.setZoom(15);
     }
-  } else {
+  } else if (typeof L !== "undefined") {
     $("googleMapCanvas").classList.add("hidden");
-    const fb = $("fallbackTacticalMap");
-    fb.classList.remove("hidden");
-    $("mapProviderNote").textContent =
-      "Google Maps API key not configured in firebase-config.js — displaying interactive Tactical Coordinate Grid with direct external Google Maps links.";
+    $("streetMapCanvas").classList.remove("hidden");
 
-    fb.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <span class="eyebrow" style="margin:0;">TACTICAL COORDINATE TELEMETRY GRID</span>
-        <span class="badge accent">${filtered.length} VOLUNTARY PIN(S)</span>
-      </div>
-      <div class="tactical-pins">
-        ${
-          filtered.length
-            ? filtered
-                .map(
-                  (loc) => `
-              <div class="pin-card">
-                <strong>${escapeHtml(loc.name)}</strong> <span class="badge accent">${escapeHtml(getTeamName(loc.teamId, teams))}</span>
-                <div class="muted" style="margin:6px 0;">Lat: ${loc.latitude} | Lng: ${loc.longitude}</div>
-                <div class="muted" style="font-size:10px;">${escapeHtml(loc.createdAtStr || "")}</div>
-                <a class="mini-btn good" style="margin-top:8px;display:inline-block;" href="https://www.google.com/maps?q=${loc.latitude},${loc.longitude}" target="_blank" rel="noopener">VIEW ON GOOGLE MAPS ↗</a>
-              </div>`
-                )
-                .join("")
-            : `<p class="muted">No voluntary GPS check-ins submitted yet.</p>`
-        }
-      </div>
-    `;
+    const layerKey = $("mapLayerSelect")?.value || "street";
+    const tileSpec = STREET_TILE_SOURCES[layerKey] || STREET_TILE_SOURCES.street;
+
+    if (!leafletMap) {
+      leafletMap = L.map("streetMapCanvas").setView([28.6139, 77.2090], 6);
+      leafletMarkersGroup = L.layerGroup().addTo(leafletMap);
+    }
+
+    if (leafletTileLayer) {
+      leafletMap.removeLayer(leafletTileLayer);
+    }
+    leafletTileLayer = L.tileLayer(tileSpec.url, {
+      maxZoom: 19,
+      attribution: tileSpec.attr
+    }).addTo(leafletMap);
+
+    setTimeout(() => leafletMap.invalidateSize(), 120);
+    leafletMarkersGroup.clearLayers();
+
+    const latLngs = [];
+    filtered.forEach((loc) => {
+      const lat = Number(loc.latitude);
+      const lng = Number(loc.longitude);
+      latLngs.push([lat, lng]);
+
+      const marker = L.marker([lat, lng]).addTo(leafletMarkersGroup);
+      marker.bindPopup(
+        `<div style="font-family:Inter,sans-serif;font-size:12px;line-height:1.5;">` +
+        `<strong>${escapeHtml(loc.name)}</strong><br>` +
+        `Team: <b>${escapeHtml(getTeamName(loc.teamId, teams))}</b><br>` +
+        `Coords: ${lat}, ${lng} (±${loc.accuracyMeters || "?"}m)<br>` +
+        `Time: ${escapeHtml(loc.createdAtStr || "")}<br>` +
+        `<a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank" rel="noopener">Open in Google Maps ↗</a>` +
+        `</div>`
+      );
+      if (loc.accuracyMeters) {
+        L.circle([lat, lng], {
+          radius: Number(loc.accuracyMeters),
+          color: "#ff6b35",
+          fillOpacity: 0.14
+        }).addTo(leafletMarkersGroup);
+      }
+    });
+
+    if (latLngs.length === 1) {
+      leafletMap.setView(latLngs[0], 15);
+    } else if (latLngs.length > 1) {
+      leafletMap.fitBounds(latLngs, { padding: [40, 40] });
+    }
+
+    $("mapProviderNote").textContent =
+      "Interactive Street Map active (zoomable roads, landmarks & satellite layers + direct Google Maps links).";
   }
 }
 
 if ($("mapTeamFilter")) $("mapTeamFilter").onchange = renderLocationsAndMap;
 if ($("mapEmployeeSearch")) $("mapEmployeeSearch").oninput = renderLocationsAndMap;
+if ($("mapLayerSelect")) $("mapLayerSelect").onchange = renderLocationsAndMap;
 if ($("recenterMapBtn")) $("recenterMapBtn").onclick = renderLocationsAndMap;
 
 /* ============================================================================
-   13. SECURITY LOGS TABLE, FILTERING & CSV EXPORT
+   13. SECURITY LOGS & CSV EXPORT
    ============================================================================ */
 let cachedLogs = [];
 let cachedLogTeams = [];
@@ -2659,10 +2949,10 @@ $("exportLogs").onclick = () => {
   const blob = new Blob([csvLines], { type: "text/csv;charset=utf-8;" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `cyber-deck-2.0-audit-report-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `cyber-deck-2.0-pro-audit-${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
-  toast(`Exported ${rows.length} security log record(s) to CSV.`);
+  toast(`Exported ${rows.length} security log record(s).`);
 };
 
 /* ============================================================================
