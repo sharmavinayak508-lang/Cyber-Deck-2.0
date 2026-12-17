@@ -1,6 +1,6 @@
 /* ============================================================================
    CYBER DECK 2.0 PRO — Core Application Engine
-   - Live Firebase Auth + Gmail Verification + Gmail Password Reset + oobCode Handler
+   - Live Firebase Auth + Gmail Verification + Gmail Password Reset (default Firebase handler)
    - 3-Tier Role Slider (Employee | Admin | Super Admin with Roll Code 11242504)
    - Real Street Map Engine (Leaflet + OpenStreetMap / Dark / Satellite) + Google Maps API support
    ============================================================================ */
@@ -566,7 +566,6 @@ function switchAuthTab(tab) {
   $("signUpTab").classList.toggle("active", isSignUp);
   $("resetTab").classList.toggle("active", isReset || isConfirmReset);
 
-  // Hide role slider during password reset screens
   $("authRoleSliderWrap").classList.toggle("hidden", isReset || isConfirmReset);
 
   clearAuthStatus();
@@ -615,7 +614,7 @@ document.querySelectorAll("[data-demofill]").forEach((btn) => {
   };
 });
 
-// FORGOT PASSWORD — STEP 1: SEND LIVE GMAIL RESET LINK
+// FORGOT PASSWORD — STEP 1: SEND LIVE GMAIL RESET LINK (DEFAULT FIREBASE HANDLER)
 $("forgotPasswordForm").onsubmit = async (e) => {
   e.preventDefault();
   if (!liveReady || !auth) {
@@ -629,9 +628,7 @@ $("forgotPasswordForm").onsubmit = async (e) => {
     $("sendResetLinkBtn").disabled = true;
     showAuthStatus("Dispatching password reset verification link to Gmail...");
 
-    await auth.sendPasswordResetEmail(email, {
-      url: window.location.href.split("?")[0].split("#")[0]
-    });
+    await auth.sendPasswordResetEmail(email);
 
     showAuthStatus(
       `<strong>Password Reset Link Sent to ${escapeHtml(email)}!</strong><br>` +
@@ -721,9 +718,7 @@ $("signUpForm").onsubmit = async (e) => {
 
     await db.collection("employees").doc(cred.user.uid).set(userPayload);
 
-    await cred.user.sendEmailVerification({
-      url: window.location.href.split("?")[0].split("#")[0]
-    });
+    await cred.user.sendEmailVerification();
 
     await db.collection("securityLogs").add({
       uid: cred.user.uid,
@@ -753,13 +748,11 @@ $("signUpForm").onsubmit = async (e) => {
   }
 };
 
-// RESEND GMAIL VERIFICATION EMAIL
+// RESEND GMAIL VERIFICATION EMAIL (DEFAULT FIREBASE HANDLER)
 $("resendVerify").onclick = async () => {
   try {
     if (auth && auth.currentUser) {
-      await auth.currentUser.sendEmailVerification({
-        url: window.location.href.split("?")[0].split("#")[0]
-      });
+      await auth.currentUser.sendEmailVerification();
       showAuthStatus(`<strong>Fresh Verification Link Sent!</strong> Check ${escapeHtml(auth.currentUser.email)} (including Spam folder).`);
       toast("Verification email re-sent.");
     } else {
